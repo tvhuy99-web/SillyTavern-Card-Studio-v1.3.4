@@ -567,7 +567,9 @@ function assertLorebookCounts(tree, expectedCounts) {
     { uid: 'off-a', comment: 'Constant disabled A', constant: true, enabled: false },
     { uid: 'implicit-on', comment: 'Constant enabled by default', constant: true },
     { uid: 'off-b', comment: 'Constant disabled B', constant: true, enabled: false },
-    { uid: 'regular-implicit-on', comment: 'Regular enabled by default', constant: false },
+    { uid: 'regular-on', comment: 'Regular enabled', constant: false, enabled: true },
+    { uid: 'missing-constant-on', comment: 'Missing constant enabled', enabled: true },
+    { uid: 'missing-constant-off', comment: 'Missing constant disabled', enabled: false },
   ];
   const original = { name: 'Counted book', book: { entries }, extra: 'Keep metadata' };
   const other = { name: 'Other counted book', book: { entries: [{ comment: 'Other disabled', enabled: false }] } };
@@ -578,29 +580,30 @@ function assertLorebookCounts(tree, expectedCounts) {
   const renderEntries = screenHarness(createLorebookEntryList);
   const resolve = tree => renderEntries(component(tree, 'LorebookEntryList').props);
   const entryTree = () => resolve(render());
-  assertLorebookCounts(entryTree(), [6, 3, 3, 4, 2]);
+  assertLorebookCounts(entryTree(), [8, 4, 4, 4, 4]);
   for (const filter of ['enabled', 'constant', 'constant_disabled']) {
     choice(entryTree(), 'Lọc quy tắc sổ tay').props.onChange({ target: { value: filter } });
-    assertLorebookCounts(entryTree(), [6, 3, 3, 4, 2]);
+    assertLorebookCounts(entryTree(), [8, 4, 4, 4, 4]);
   }
   assert.deepEqual(flatten(entryTree()).filter(node => node.type === 'LorebookEntryCard').map(node => node.props.entry.comment),
-    ['Constant disabled A', 'Constant disabled B'], 'Undefined enabled values are enabled, so they must not appear among disabled constants');
+    ['Regular disabled', 'Regular enabled', 'Missing constant enabled', 'Missing constant disabled'],
+    'The constant switch controls this category independently of enabled, including missing constant flags');
   const dialog = openBulkDialog(render, resolve);
-  assert.deepEqual(dialog.props.items.map(item => item.id), ['2', '4'], 'Deletion candidates must keep their indices in the unfiltered book');
-  assert.deepEqual(dialog.props.items.map(item => item.label), ['Constant disabled A', 'Constant disabled B']);
+  assert.deepEqual(dialog.props.items.map(item => item.id), ['1', '5', '6', '7'], 'Deletion candidates must keep their indices in the unfiltered book');
+  assert.deepEqual(dialog.props.items.map(item => item.label), ['Regular disabled', 'Regular enabled', 'Missing constant enabled', 'Missing constant disabled']);
   assert.match(dialog.props.description, /Hằng số đang tắt/);
   await assert.rejects(() => dialog.props.onDeleteSelected(['0']), /thay đổi/);
-  await assert.rejects(() => dialog.props.onDeleteSelected(['1']), /thay đổi/);
-  await assert.rejects(() => component(render(), 'LorebookEntryList').props.onDeleteEntries(['1'], entries), /thay đổi/);
-  assert.equal(backing.writes.length, 0, 'Neither enabled constants nor disabled regular entries may pass the destructive filter guard');
+  await assert.rejects(() => dialog.props.onDeleteSelected(['2']), /thay đổi/);
+  await assert.rejects(() => component(render(), 'LorebookEntryList').props.onDeleteEntries(['2'], entries), /thay đổi/);
+  assert.equal(backing.writes.length, 0, 'Constant-on entries must be protected by this filter even when their enabled switch is off');
   await submitDialog(dialog);
   assert.equal(backing.writes.length, 1);
-  assert.deepEqual(backing.records.get(original.name), { ...original, book: { entries: [entries[0], entries[1], entries[3], entries[5]] } });
+  assert.deepEqual(backing.records.get(original.name), { ...original, book: { entries: [entries[0], entries[2], entries[3], entries[4]] } });
   assert.deepEqual(backing.records.get(other.name), other);
-  assertLorebookCounts(entryTree(), [4, 3, 1, 2, 0]);
+  assertLorebookCounts(entryTree(), [4, 2, 2, 4, 0]);
   assertBulkDisabled(render);
   choice(render(), 'Chọn sổ tay thế giới').props.onChange({ target: { value: other.name } });
-  assertLorebookCounts(entryTree(), [1, 0, 1, 0, 0]);
+  assertLorebookCounts(entryTree(), [1, 0, 1, 0, 1]);
 }
 
 {
@@ -684,7 +687,7 @@ function assertLorebookCounts(tree, expectedCounts) {
   const entryTree = () => resolve(render());
   assertLorebookCounts(entryTree(), [1, 1, 0, 1, 0]);
   choice(render(), 'Chọn nguồn sổ tay nhân vật').props.onChange({ target: { value: 'Linked A' } });
-  assertLorebookCounts(entryTree(), [2, 2, 0, 1, 0]);
+  assertLorebookCounts(entryTree(), [2, 2, 0, 1, 1]);
   choice(entryTree(), 'Lọc quy tắc sổ tay').props.onChange({ target: { value: 'constant' } });
   let dialog = openBulkDialog(render, resolve);
   assert.deepEqual(dialog.props.items.map(item => item.label), ['A constant']);

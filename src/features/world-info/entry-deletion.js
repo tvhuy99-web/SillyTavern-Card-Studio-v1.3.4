@@ -10,7 +10,7 @@ function matchesLorebookFilter(entry, filterMode) {
   if (filterMode === 'enabled') return entry.enabled !== false;
   if (filterMode === 'disabled') return entry.enabled === false;
   if (filterMode === 'constant') return entry.constant === true;
-  if (filterMode === 'constant_disabled') return entry.constant === true && entry.enabled === false;
+  if (filterMode === 'constant_disabled') return entry.constant !== true;
   return true;
 }
 
