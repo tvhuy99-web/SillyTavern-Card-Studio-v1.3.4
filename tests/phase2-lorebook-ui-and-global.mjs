@@ -146,7 +146,7 @@ function createFakeReact(initialStates = []) {
   const filterSelect = emptyNodes.find(n => n.type?.name === 'ChoiceSelect' && n.props.label === 'Lọc quy tắc sổ tay');
   assert.deepEqual(
     filterSelect.props.options.map(option => option.label),
-    ['Tất cả', 'Đã bật', 'Đã tắt', 'Hằng số'],
+    ['Tất cả (0)', 'Đã bật (0)', 'Đã tắt (0)', 'Hằng số (0)', 'Hằng số đang tắt (0)'],
   );
   assert.ok(emptyNodes.some(n => n.type === 'button' && n.props.children === 'Tạo mới quy tắc'), 'Standalone create button must appear when empty');
 

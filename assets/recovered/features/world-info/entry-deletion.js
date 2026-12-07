@@ -1,9 +1,28 @@
+export const LOREBOOK_FILTER_OPTIONS = Object.freeze([
+  { value: 'all', label: 'Tất cả' },
+  { value: 'enabled', label: 'Đã bật' },
+  { value: 'disabled', label: 'Đã tắt' },
+  { value: 'constant', label: 'Hằng số' },
+  { value: 'constant_disabled', label: 'Hằng số đang tắt' },
+]);
+
+function matchesLorebookFilter(entry, filterMode) {
+  if (filterMode === 'enabled') return entry.enabled !== false;
+  if (filterMode === 'disabled') return entry.enabled === false;
+  if (filterMode === 'constant') return entry.constant === true;
+  if (filterMode === 'constant_disabled') return entry.constant === true && entry.enabled === false;
+  return true;
+}
+
 export function filterLorebookEntries(entries, filterMode = 'all') {
-  return entries.map((entry, index) => ({ entry, index })).filter(({ entry }) => {
-    if (filterMode === 'enabled') return entry.enabled !== false;
-    if (filterMode === 'disabled') return entry.enabled === false;
-    if (filterMode === 'constant') return entry.constant === true;
-    return true;
+  return entries.map((entry, index) => ({ entry, index }))
+    .filter(({ entry }) => matchesLorebookFilter(entry, filterMode));
+}
+
+export function getLorebookFilterOptions(entries) {
+  return LOREBOOK_FILTER_OPTIONS.map(option => {
+    const count = entries.reduce((total, entry) => total + (matchesLorebookFilter(entry, option.value) ? 1 : 0), 0);
+    return { ...option, count, label: `${option.label} (${count})` };
   });
 }
 

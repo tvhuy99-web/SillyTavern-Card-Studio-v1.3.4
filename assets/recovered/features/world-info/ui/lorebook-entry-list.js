@@ -1,6 +1,6 @@
 import { createAnchoredDialog, createChoiceSelect } from "../../../ui/components/dialog-focus.js";
 import { createBulkDeleteDialog } from "../../../ui/components/bulk-delete-dialog.js";
-import { filterLorebookEntries } from "../entry-deletion.js";
+import { filterLorebookEntries, getLorebookFilterOptions, LOREBOOK_FILTER_OPTIONS } from "../entry-deletion.js";
 
 export function createEntrySelectionControl(getDependencies) {
   return function EntrySelectionControl({
@@ -109,8 +109,9 @@ export function createLorebookEntryList(getDependencies) {
     }, [entries, onUpdate]);
 
     const filteredEntries = filterLorebookEntries(entries, filterMode);
+    const filterOptions = (0, react.useMemo)(() => getLorebookFilterOptions(entries), [entries]);
     const entrySnapshot = (0, react.useMemo)(() => isBulkDeleteOpen ? JSON.parse(JSON.stringify(entries)) : [], [entries, isBulkDeleteOpen]);
-    const filterLabel = { all: "Tất cả", enabled: "Đã bật", disabled: "Đã tắt", constant: "Hằng số" }[filterMode] || "Tất cả";
+    const filterLabel = LOREBOOK_FILTER_OPTIONS.find(option => option.value === filterMode)?.label || "Tất cả";
 
     const handleDeleteSelected = async selectedIds => {
       const allowedIds = new Set(filteredEntries.map(({ index }) => String(index)));
@@ -137,12 +138,7 @@ export function createLorebookEntryList(getDependencies) {
                 else setLocalFilterMode(event.target.value);
               },
               className: "bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500",
-              options: [
-                { value: "all", label: "Tất cả" },
-                { value: "enabled", label: "Đã bật" },
-                { value: "disabled", label: "Đã tắt" },
-                { value: "constant", label: "Hằng số" }
-              ]
+              options: filterOptions
             }),
             (0, jsxRuntime.jsxs)("span", {
               className: "text-xs text-slate-400 font-mono",
