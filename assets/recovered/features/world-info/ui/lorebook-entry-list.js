@@ -1,4 +1,6 @@
 import { createAnchoredDialog, createChoiceSelect } from "../../../ui/components/dialog-focus.js";
+import { createBulkDeleteDialog } from "../../../ui/components/bulk-delete-dialog.js";
+import { filterLorebookEntries } from "../entry-deletion.js";
 
 export function createEntrySelectionControl(getDependencies) {
   return function EntrySelectionControl({
@@ -35,11 +37,21 @@ export function createEntrySelectionControl(getDependencies) {
 export function createLorebookEntryList(getDependencies) {
   const ChoiceSelect = createChoiceSelect(getDependencies);
   const ActionMenu = createAnchoredDialog(getDependencies);
+  const BulkDeleteDialog = createBulkDeleteDialog(getDependencies);
   return function LorebookEntryList({
     entries,
     onUpdate,
     className = "",
-    statusMap
+    statusMap,
+    filterMode: controlledFilterMode,
+    onFilterChange,
+    isBulkDeleteOpen = false,
+    onBulkDeleteClose,
+    bulkDeleteScopeKey = "",
+    bulkDeleteScopeLabel = "",
+    returnFocusRef,
+    onDeleteEntries,
+    onBulkDeleteComplete
   }) {
     const {
       LorebookEntryDialog,
@@ -48,9 +60,10 @@ export function createLorebookEntryList(getDependencies) {
       jsxRuntime
     } = getDependencies();
 
-    const [filterMode, setFilterMode] = (0, react.useState)("all");
+    const [localFilterMode, setLocalFilterMode] = (0, react.useState)("all");
     const [editingIndex, setEditingIndex] = (0, react.useState)(null);
     const [actionIndex, setActionIndex] = (0, react.useState)(null);
+    const filterMode = controlledFilterMode ?? localFilterMode;
     const actionAnchorRef = react.useRef(null);
     const openActions = (index, element) => {
       actionAnchorRef.current = element;
@@ -95,15 +108,18 @@ export function createLorebookEntryList(getDependencies) {
       setEditingIndex(index + 1);
     }, [entries, onUpdate]);
 
-    const filteredEntries = entries.map((entry, index) => ({
-      entry,
-      index
-    })).filter(({ entry }) => {
-      if (filterMode === "enabled") return entry.enabled !== false;
-      if (filterMode === "disabled") return entry.enabled === false;
-      if (filterMode === "constant") return entry.constant === true;
-      return true;
-    });
+    const filteredEntries = filterLorebookEntries(entries, filterMode);
+    const entrySnapshot = (0, react.useMemo)(() => isBulkDeleteOpen ? JSON.parse(JSON.stringify(entries)) : [], [entries, isBulkDeleteOpen]);
+    const filterLabel = { all: "Tất cả", enabled: "Đã bật", disabled: "Đã tắt", constant: "Hằng số" }[filterMode] || "Tất cả";
+
+    const handleDeleteSelected = async selectedIds => {
+      const allowedIds = new Set(filteredEntries.map(({ index }) => String(index)));
+      if (selectedIds.some(id => !allowedIds.has(id))) {
+        throw new Error("Danh sách quy tắc đã thay đổi. Vui lòng mở lại hộp xóa và chọn lại.");
+      }
+      if (typeof onDeleteEntries !== "function") throw new Error("Không thể lưu thay đổi của sổ tay.");
+      return onDeleteEntries(selectedIds, entrySnapshot);
+    };
 
     const actionEntry = actionIndex !== null ? entries[actionIndex] : null;
 
@@ -116,7 +132,10 @@ export function createLorebookEntryList(getDependencies) {
             (0, jsxRuntime.jsx)(ChoiceSelect, {
               label: "Lọc quy tắc sổ tay",
               value: filterMode,
-              onChange: event => setFilterMode(event.target.value),
+              onChange: event => {
+                if (typeof onFilterChange === "function") onFilterChange(event.target.value);
+                else setLocalFilterMode(event.target.value);
+              },
               className: "bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500",
               options: [
                 { value: "all", label: "Tất cả" },
@@ -185,6 +204,20 @@ export function createLorebookEntryList(getDependencies) {
               })
             ]
           })
+        }),
+        isBulkDeleteOpen && (0, jsxRuntime.jsx)(BulkDeleteDialog, {
+          title: "Xóa quy tắc sổ tay",
+          description: `Chọn quy tắc muốn xóa trong mục "${filterLabel}"${bulkDeleteScopeLabel ? ` của "${bulkDeleteScopeLabel}"` : ""}.`,
+          selectionKey: JSON.stringify([bulkDeleteScopeKey, filterMode, entrySnapshot]),
+          items: filteredEntries.map(({ entry, index }) => ({
+            id: String(index),
+            label: String(entry.comment || "").trim() || "Không có tiêu đề",
+            description: Array.isArray(entry.keys) && entry.keys.length > 0 ? entry.keys.join(", ") : undefined
+          })),
+          onDeleteSelected: handleDeleteSelected,
+          onClose: onBulkDeleteClose,
+          onComplete: onBulkDeleteComplete,
+          returnFocusRef
         }),
         (0, jsxRuntime.jsx)(LorebookEntryDialog, {
           isOpen: editingIndex !== null,

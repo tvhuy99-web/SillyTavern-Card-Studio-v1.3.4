@@ -2,6 +2,13 @@ import assert from 'node:assert/strict';
 import { createBulkDeleteDialog } from '../src/ui/components/bulk-delete-dialog.js';
 import { createPresetScreen } from '../src/features/presets/ui/preset-screen.js';
 import { createLorebookLibrary } from '../src/features/world-info/ui/lorebook-library.js';
+import { createLorebookEntryList } from '../src/features/world-info/ui/lorebook-entry-list.js';
+import { createLorebookManager } from '../src/features/world-info/ui/lorebook-manager.js';
+import { createPromptManager } from '../src/features/presets/ui/prompt-manager.js';
+import { createPresetStore } from '../src/app/state/preset-store.js';
+import { createCharacterStore } from '../src/app/state/character-store.js';
+import { createLorebookStore } from '../src/app/state/lorebook-store.js';
+import { normalizePresetConfig } from '../src/features/presets/prompt-normalizer.js';
 
 const jsx = (type, props, key) => ({ type, props: props || {}, key });
 const jsxRuntime = { jsx, jsxs: jsx, Fragment: 'Fragment' };
@@ -267,7 +274,75 @@ function dialogHarness(overrides = {}) {
   assert.equal(harness.completed.length, 1);
 }
 
-function screenHarness(factory, extras) {
+{
+  const calls = [];
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  let fail = true;
+  const harness = dialogHarness({
+    selectionKey: 'book/all/revision-1',
+    onDelete: () => assert.fail('Content deletion must use one batch update'),
+    onDeleteSelected: async ids => {
+      calls.push([...ids]);
+      await gate;
+      if (fail) throw new Error('Storage unavailable');
+      harness.props.items = harness.props.items.filter(item => !ids.includes(item.id));
+      return ids.length;
+    },
+  });
+  selectAll(harness.render()).props.onClick();
+  const confirm = button(harness.render(), 'OK').props.onClick;
+  const first = confirm();
+  await confirm();
+  assert.deepEqual(calls, [['alpha', 'beta', 'gamma']]);
+  assert.ok(checkboxes(harness.render()).every(node => node.props.disabled));
+  release();
+  await first;
+  let tree = harness.render();
+  assert.ok(checkboxes(tree).every(node => node.props['aria-checked'] === true), 'A failed batch must retain the entire selection');
+  assert.equal(harness.props.items.length, 3);
+  assert.equal(harness.closed, 0);
+  assert.deepEqual(harness.completed, []);
+  assert.ok(flatten(tree).some(node => node.props.role === 'alert'));
+  fail = false;
+  await button(tree, 'OK').props.onClick();
+  assert.deepEqual(calls, [['alpha', 'beta', 'gamma'], ['alpha', 'beta', 'gamma']]);
+  assert.deepEqual(harness.props.items, []);
+  assert.equal(harness.closed, 1);
+  assert.deepEqual(harness.completed, [3]);
+}
+
+{
+  const calls = [];
+  const harness = dialogHarness({
+    selectionKey: 'book-a/constant/revision-1',
+    items: [{ id: '0', label: 'Old constant' }],
+    onDeleteSelected: async ids => { calls.push(ids); return ids.length; },
+  });
+  itemCheckbox(harness.render(), 'Old constant').props.onClick();
+  const previousTree = harness.render();
+  const staleConfirm = button(previousTree, 'OK').props.onClick;
+  const staleToggle = selectAll(previousTree).props.onClick;
+  harness.props.selectionKey = 'book-b/constant/revision-1';
+  harness.props.items = [{ id: '0', label: 'New constant' }];
+  let tree = harness.render();
+  assert.equal(button(tree, 'OK').props.disabled, true);
+  assert.equal(itemCheckbox(tree, 'New constant').props['aria-checked'], false);
+  await staleConfirm();
+  staleToggle();
+  assert.deepEqual(calls, [], 'Stale handlers must not target another book with the same row index');
+  assert.equal(itemCheckbox(harness.render(), 'New constant').props['aria-checked'], false);
+  itemCheckbox(harness.render(), 'New constant').props.onClick();
+  harness.props.selectionKey = 'book-b/all/revision-1';
+  assert.equal(button(harness.render(), 'OK').props.disabled, true, 'Changing category must clear selection immediately');
+  selectAll(harness.render()).props.onClick();
+  harness.props.selectionKey = 'book-b/all/revision-2';
+  assert.equal(button(harness.render(), 'OK').props.disabled, true, 'Content revisions must invalidate index selections');
+  harness.props.selectionKey = 'book-a/constant/revision-1';
+  assert.equal(button(harness.render(), 'OK').props.disabled, true, 'Returning to an old scope must not restore its prior selection');
+}
+
+function screenHarness(factory, extras, props = {}) {
   const react = createReact();
   const Screen = factory(() => ({
     react, jsxRuntime,
@@ -279,12 +354,21 @@ function screenHarness(factory, extras) {
     LoadingIndicator: 'LoadingIndicator',
     PresetNameDialog: 'PresetNameDialog',
     LorebookEntryList: 'LorebookEntryList',
+    LorebookEntryDialog: 'LorebookEntryDialog',
+    LorebookEntryCard: 'LorebookEntryCard',
+    PromptListItem: 'PromptListItem',
+    PromptEditDialog: 'PromptEditDialog',
+    PromptPreview: 'PromptPreview',
+    MacroReference: 'MacroReference',
+    AttachLorebookDialog: 'AttachLorebookDialog',
+    useEmbeddingSync: () => ({ statusMap: {} }),
+    useDialogFocus() {},
     ...extras,
   }));
-  return () => { react.reset(); return Screen(); };
+  return (nextProps = props) => { react.reset(); return Screen(nextProps); };
 }
 
-function openBulkDialog(render) {
+function openBulkDialog(render, resolve = tree => tree) {
   button(render(), 'Tùy chọn khác').props.onClick();
   const menu = render();
   const action = button(menu, 'Xóa tất cả');
@@ -292,61 +376,280 @@ function openBulkDialog(render) {
   action.props.onClick();
   const tree = render();
   assert.ok(!flatten(tree).some(node => node.props.role === 'menu'), 'Opening deletion must close its menu');
-  const dialog = flatten(tree).find(node => node.type?.name === 'BulkDeleteDialog');
+  const dialog = flatten(resolve(tree)).find(node => node.type?.name === 'BulkDeleteDialog');
   assert.ok(dialog, 'The action must open the shared confirmation dialog');
   return dialog;
 }
 
-{
-  const deleted = [];
-  const store = {
-    presets: [{ name: 'Mặc định' }, { name: 'Custom A' }, { name: 'Custom B' }],
-    activePresetName: 'Custom A', isLoading: false, error: '',
-    deletePresetByName: async name => { deleted.push(name); return true; },
-    deleteActivePreset: () => assert.fail('Bulk deletion must not depend on the active preset'),
-    setActivePresetName: () => assert.fail('Bulk deletion must not change selection to target a record'),
+function component(tree, name) {
+  const node = flatten(tree).find(node => node.type === name || node.type?.name === name);
+  assert.ok(node, `Missing component: ${name}`);
+  return node;
+}
+
+function choice(tree, label) {
+  const node = flatten(tree).find(node => node.type?.name === 'ChoiceSelect' &&
+    (node.props.label === label || node.props['aria-label'] === label));
+  assert.ok(node, `Missing choice: ${label}`);
+  return node;
+}
+
+function createTestStore() {
+  return initialize => {
+    let state;
+    const set = update => typeof update === 'function' ? update(state) : Object.assign(state, update);
+    state = initialize(set, () => state);
+    const store = () => state;
+    store.getState = () => state;
+    return store;
   };
-  const render = screenHarness(createPresetScreen, { presetStore: () => store });
-  const dialog = openBulkDialog(render);
-  assert.deepEqual(dialog.props.items.map(item => item.id), ['Custom A', 'Custom B']);
-  assert.match(dialog.props.description, /Mặc định/);
-  await dialog.props.onDelete('Custom B');
-  await dialog.props.onDelete('Mặc định');
-  assert.deepEqual(deleted, ['Custom B'], 'The built-in preset must remain protected');
-  dialog.props.onClose();
-  assert.ok(!flatten(render()).some(node => node.type?.name === 'BulkDeleteDialog'));
-  store.presets = [{ name: 'Mặc định' }];
-  store.activePresetName = 'Mặc định';
+}
+
+function memoryRepository(initial, key) {
+  const records = new Map(initial.map(record => [record[key], structuredClone(record)]));
+  const writes = [];
+  const backing = {
+    records, writes, fail: false,
+    repository: {
+      list: async () => structuredClone([...records.values()]),
+      put: async record => {
+        writes.push(structuredClone(record));
+        if (backing.fail) throw new Error('Storage unavailable');
+        records.set(record[key], structuredClone(record));
+      },
+      add: async record => {
+        assert.ok(!records.has(record[key]));
+        await backing.repository.put(record);
+      },
+      remove: async () => assert.fail('Deleting content must preserve its parent record'),
+    },
+  };
+  return backing;
+}
+
+async function submitDialog(descriptor, labels = null) {
+  const harness = dialogHarness(descriptor.props);
+  if (labels === null) selectAll(harness.render()).props.onClick();
+  else for (const label of labels) itemCheckbox(harness.render(), label).props.onClick();
+  await button(harness.render(), 'OK').props.onClick();
+  return harness;
+}
+
+function assertBulkDisabled(render) {
   button(render(), 'Tùy chọn khác').props.onClick();
   assert.equal(button(render(), 'Xóa tất cả').props.disabled, true);
+  button(render(), 'Tùy chọn khác').props.onClick();
 }
 
 {
-  const deleted = [];
-  const store = {
-    lorebooks: [
-      { name: 'World A', book: { entries: [] } },
-      { name: 'World B', isGlobal: true, book: { entries: [{ uid: 'rule' }] } },
+  const originalDefault = {
+    name: 'Mặc định', temp: 0.4, extensions: { keep: true },
+    prompts: [
+      { name: 'Enabled without identifier', enabled: true, content: 'A' },
+      { identifier: 'duplicate', name: 'Disabled duplicate', enabled: false, content: 'B' },
+      { identifier: 'duplicate', name: 'Enabled duplicate', enabled: true, content: 'C' },
+      { name: 'Missing enabled flag', content: 'D' },
     ],
-    error: '',
-    deleteLorebookStrict: async name => { deleted.push(name); return true; },
-    deleteLorebook: () => assert.fail('Bulk deletion must use the strict persistence action'),
   };
-  const render = screenHarness(createLorebookLibrary, {
-    lorebookStore: () => store,
-    characterStore: () => ({
-      characters: [{ fileName: 'hero.png', card: { name: 'Hero', char_book: { entries: [] } } }],
-    }),
+  const other = { name: 'Other preset', prompts: [{ name: 'Keep other', enabled: true }] };
+  const backing = memoryRepository([originalDefault, other], 'name');
+  const makeStore = () => createPresetStore({
+    createStore: createTestStore, immer: initialize => initialize,
+    repositories: { presets: backing.repository },
+    normalize: normalizePresetConfig, defaultPreset: originalDefault,
   });
-  const dialog = openBulkDialog(render);
-  assert.deepEqual(dialog.props.items.map(item => item.id), ['World A', 'World B']);
-  assert.ok(!dialog.props.items.some(item => item.id.startsWith('__char__:')));
-  await dialog.props.onDelete('World B');
-  assert.deepEqual(deleted, ['World B']);
+  const store = makeStore();
+  await store.getState().reloadPresets();
+  const render = screenHarness(createPresetScreen, { presetStore: store });
+  const renderPrompts = screenHarness(createPromptManager);
+  const promptTree = () => renderPrompts(component(render(), 'PromptManager').props);
+  let dialog = openBulkDialog(render);
+  assert.deepEqual(dialog.props.items.map(item => item.label), originalDefault.prompts.map(prompt => prompt.name));
+  assert.match(dialog.props.description, /Mặc định/);
+  assert.ok(component(render(), 'PromptManager'), 'Opening deletion must show the prompt category control');
   dialog.props.onClose();
-  store.lorebooks = [];
-  button(render(), 'Tùy chọn khác').props.onClick();
-  assert.equal(button(render(), 'Xóa tất cả').props.disabled, true, 'Character books alone do not enable bulk deletion');
+  choice(promptTree(), 'Lọc lời nhắc').props.onChange({ target: { value: 'disabled' } });
+  assert.deepEqual(flatten(promptTree()).filter(node => node.type === 'PromptListItem').map(node => node.props.prompt.name),
+    ['Disabled duplicate', 'Missing enabled flag']);
+  dialog = openBulkDialog(render);
+  assert.deepEqual(dialog.props.items.map(item => item.id), ['1', '3']);
+  assert.deepEqual(dialog.props.items.map(item => item.label), ['Disabled duplicate', 'Missing enabled flag']);
+  assert.match(dialog.props.description, /Đã tắt/);
+  await submitDialog(dialog, ['Disabled duplicate']);
+  assert.equal(backing.writes.length, 1, 'Selected prompts must be persisted together in one update');
+  assert.deepEqual(backing.records.get('Mặc định'), {
+    ...originalDefault,
+    prompts: [originalDefault.prompts[0], originalDefault.prompts[2], originalDefault.prompts[3]],
+  });
+  assert.deepEqual(backing.records.get('Other preset'), other);
+  await assert.rejects(() => dialog.props.onDeleteSelected(['3']), /thay đổi/);
+  assert.equal(backing.writes.length, 1, 'A stale index snapshot must be rejected before storage writes');
+  dialog = openBulkDialog(render);
+  assert.deepEqual(dialog.props.items.map(item => item.label), ['Missing enabled flag']);
+  await submitDialog(dialog);
+  assertBulkDisabled(render);
+  assert.equal(backing.records.get('Mặc định').prompts.length, 2, 'An empty category must not imply an empty preset');
+  choice(promptTree(), 'Lọc lời nhắc').props.onChange({ target: { value: 'enabled' } });
+  dialog = openBulkDialog(render);
+  assert.deepEqual(dialog.props.items.map(item => item.label), ['Enabled without identifier', 'Enabled duplicate']);
+  const beforeLastBatch = backing.writes.length;
+  await submitDialog(dialog);
+  assert.equal(backing.writes.length, beforeLastBatch + 1, 'Deleting two prompts must not issue two snapshot updates');
+  assert.deepEqual(backing.records.get('Mặc định'), { ...originalDefault, prompts: [] });
+  const reloaded = makeStore();
+  await reloaded.getState().reloadPresets();
+  assert.deepEqual(reloaded.getState().presets.find(preset => preset.name === 'Mặc định').prompts, [], 'Default prompts must stay empty after a fresh reload');
+  assert.deepEqual(reloaded.getState().presets.find(preset => preset.name === 'Other preset'), other);
 }
 
-console.log('Phase 2 bulk deletion selection, confirmation, persistence errors, and protected defaults PASS');
+{
+  const initialEntries = [
+    { uid: 'duplicate', comment: 'Constant on', constant: true, enabled: true, content: 'A' },
+    { comment: 'Constant off', constant: true, enabled: false, content: 'B' },
+    { uid: 'duplicate', comment: 'Regular on', constant: false, enabled: true, content: 'C' },
+    { comment: 'Regular off', constant: false, enabled: false, content: 'D' },
+  ];
+  const originalBook = { name: 'World A', isGlobal: true, book: { name: 'Keep book name', extra: { keep: true }, entries: initialEntries } };
+  const otherBook = { name: 'World B', book: { entries: [{ comment: 'Other constant', constant: true }] } };
+  const backing = memoryRepository([originalBook, otherBook], 'name');
+  const store = createLorebookStore({ createStore: createTestStore, immer: initialize => initialize, repository: backing.repository });
+  await store.getState().reloadLorebooks();
+  const render = screenHarness(createLorebookLibrary, { lorebookStore: store, characterStore: () => ({ characters: [] }) });
+  const renderEntries = screenHarness(createLorebookEntryList);
+  const resolve = tree => renderEntries(component(tree, 'LorebookEntryList').props);
+  const entryTree = () => resolve(render());
+  choice(entryTree(), 'Lọc quy tắc sổ tay').props.onChange({ target: { value: 'constant' } });
+  assert.deepEqual(flatten(entryTree()).filter(node => node.type === 'LorebookEntryCard').map(node => node.props.entry.comment), ['Constant on', 'Constant off']);
+  let dialog = openBulkDialog(render, resolve);
+  assert.deepEqual(dialog.props.items.map(item => item.id), ['0', '1']);
+  assert.deepEqual(dialog.props.items.map(item => item.label), ['Constant on', 'Constant off']);
+  assert.match(dialog.props.description, /Hằng số/);
+  backing.fail = true;
+  const failed = await submitDialog(dialog);
+  assert.ok(flatten(failed.render()).some(node => node.props.role === 'alert'));
+  assert.deepEqual(backing.records.get('World A'), originalBook, 'A rejected batch must leave persistent content untouched');
+  assert.deepEqual(store.getState().lorebooks[0], originalBook, 'A rejected batch must leave visible content untouched');
+  backing.fail = false;
+  await button(failed.render(), 'OK').props.onClick();
+  assert.equal(backing.writes.length, 2, 'One failed attempt and one retry each write the collection once');
+  assert.deepEqual(backing.records.get('World A'), { ...originalBook, book: { ...originalBook.book, entries: initialEntries.slice(2) } });
+  assert.deepEqual(backing.records.get('World B'), otherBook);
+  assertBulkDisabled(render);
+  await assert.rejects(() => dialog.props.onDeleteSelected(['0']), /thay đổi/);
+  assert.equal(backing.writes.length, 2);
+  choice(entryTree(), 'Lọc quy tắc sổ tay').props.onChange({ target: { value: 'disabled' } });
+  dialog = openBulkDialog(render, resolve);
+  assert.deepEqual(dialog.props.items.map(item => item.label), ['Regular off']);
+  dialog.props.onClose();
+  choice(entryTree(), 'Lọc quy tắc sổ tay').props.onChange({ target: { value: 'enabled' } });
+  dialog = openBulkDialog(render, resolve);
+  assert.deepEqual(dialog.props.items.map(item => item.label), ['Regular on']);
+  const oldScope = dialog.props.selectionKey;
+  choice(render(), 'Chọn sổ tay thế giới').props.onChange({ target: { value: 'World B' } });
+  assert.ok(!flatten(entryTree()).some(node => node.type?.name === 'BulkDeleteDialog'), 'Changing books must dismiss the previous selection');
+  const changedDialog = openBulkDialog(render, resolve);
+  assert.notEqual(changedDialog.props.selectionKey, oldScope, 'Changing books must change the selection scope');
+  await assert.rejects(() => dialog.props.onDeleteSelected(['0']), /thay đổi/);
+  assert.deepEqual(backing.records.get('World B'), otherBook);
+}
+
+{
+  const entries = [
+    { uid: 'duplicate', comment: 'Default constant A', constant: true, source_lorebook: 'Linked A' },
+    { uid: 'duplicate', comment: 'Default regular B', constant: false, source_lorebook: 'Linked B' },
+    { comment: 'Default constant B', constant: true, enabled: false, source_lorebook: 'Linked B' },
+    { comment: 'Default internal', constant: false },
+  ];
+  const originalCharacter = {
+    fileName: 'hero.json', avatarUrl: null, avatarFile: null,
+    card: { name: 'Hero', description: 'Keep character details', extensions: { keep: true },
+      char_book: { isGlobal: true, extra: 'Keep book details', entries }, attached_lorebooks: ['Linked A', 'Linked B'] },
+  };
+  const otherCharacter = { fileName: 'other.json', card: { name: 'Other', char_book: { entries: [{ comment: 'Do not delete' }] } } };
+  const backing = memoryRepository([originalCharacter, otherCharacter], 'fileName');
+  const makeCharacters = () => createCharacterStore({
+    createStore: createTestStore, immer: initialize => initialize,
+    repositories: { characters: backing.repository }, prepareRecord: value => value,
+    defaultCharacter: originalCharacter.card, normalizeDefault: value => value,
+  });
+  const characters = makeCharacters();
+  await characters.getState().reloadCharacters();
+  const storedLinks = [
+    { name: 'Linked A', book: { entries: [{ comment: 'Would rehydrate A' }] } },
+    { name: 'Linked B', book: { entries: [{ comment: 'Would rehydrate B' }] } },
+  ];
+  const lorebooks = () => ({ lorebooks: storedLinks, error: '' });
+  const render = screenHarness(createLorebookLibrary, { lorebookStore: lorebooks, characterStore: characters });
+  const renderEntries = screenHarness(createLorebookEntryList);
+  const resolve = tree => renderEntries(component(tree, 'LorebookEntryList').props);
+  const entryTree = () => resolve(render());
+  choice(render(), 'Chọn sổ tay thế giới').props.onChange({ target: { value: '__char__:hero.json' } });
+  choice(entryTree(), 'Lọc quy tắc sổ tay').props.onChange({ target: { value: 'constant' } });
+  let dialog = openBulkDialog(render, resolve);
+  assert.deepEqual(dialog.props.items.map(item => item.label), ['Default constant A', 'Default constant B']);
+  await submitDialog(dialog, ['Default constant A']);
+  assert.equal(backing.writes.length, 1);
+  let stored = backing.records.get('hero.json').card;
+  assert.deepEqual(stored.char_book.entries, entries.slice(1), 'A duplicate uid on an unselected entry must survive');
+  assert.deepEqual(stored.attached_lorebooks, ['Linked B'], 'Only an exhausted linked source is detached');
+  assert.equal(stored.description, originalCharacter.card.description);
+  assert.deepEqual(stored.extensions, originalCharacter.card.extensions);
+  assert.equal(stored.char_book.extra, 'Keep book details');
+  assert.deepEqual(backing.records.get('other.json'), otherCharacter);
+  choice(entryTree(), 'Lọc quy tắc sổ tay').props.onChange({ target: { value: 'all' } });
+  dialog = openBulkDialog(render, resolve);
+  await submitDialog(dialog);
+  assert.equal(backing.writes.length, 2);
+  assert.deepEqual(backing.records.get('hero.json').card.char_book.entries, []);
+  assert.deepEqual(backing.records.get('hero.json').card.attached_lorebooks, []);
+  const reloaded = makeCharacters();
+  await reloaded.getState().reloadCharacters();
+  stored = reloaded.getState().characters.find(character => character.fileName === 'hero.json').card;
+  assert.deepEqual(stored.char_book.entries, []);
+  const renderManager = screenHarness(createLorebookManager, { lorebookStore: lorebooks }, {
+    initialEntries: stored.char_book.entries, initialAttached: stored.attached_lorebooks,
+    characterId: 'hero.json', onSave() {}, onClose() {},
+  });
+  assert.deepEqual(component(renderManager(), 'LorebookEntryList').props.entries, [], 'Opening the default notebook again must not rehydrate deleted linked content');
+}
+
+{
+  const entries = [
+    { uid: 'root', comment: 'Keep root', constant: true },
+    { uid: 'a1', comment: 'A constant', constant: true, source_lorebook: 'Linked A' },
+    { uid: 'a2', comment: 'A regular', constant: false, source_lorebook: 'Linked A' },
+    { uid: 'b1', comment: 'Keep B', constant: true, source_lorebook: 'Linked B' },
+  ];
+  const saved = [];
+  const lorebookStore = () => ({ lorebooks: [
+    { name: 'Linked A', book: { entries: [{ comment: 'A original' }] } },
+    { name: 'Linked B', book: { entries: [{ comment: 'B original' }] } },
+  ] });
+  const render = screenHarness(createLorebookManager, { lorebookStore }, {
+    initialEntries: entries, initialAttached: ['Linked A', 'Linked B'], characterId: 'hero.json',
+    onSave: (nextEntries, attached) => saved.push({ entries: nextEntries, attached }), onClose() {},
+  });
+  const renderEntries = screenHarness(createLorebookEntryList);
+  const resolve = tree => renderEntries(component(tree, 'LorebookEntryList').props);
+  const entryTree = () => resolve(render());
+  choice(render(), 'Chọn nguồn sổ tay nhân vật').props.onChange({ target: { value: 'Linked A' } });
+  choice(entryTree(), 'Lọc quy tắc sổ tay').props.onChange({ target: { value: 'constant' } });
+  let dialog = openBulkDialog(render, resolve);
+  assert.deepEqual(dialog.props.items.map(item => item.label), ['A constant']);
+  await submitDialog(dialog);
+  assert.deepEqual(component(render(), 'LorebookEntryList').props.entries, [entries[2]]);
+  assertBulkDisabled(render);
+  choice(entryTree(), 'Lọc quy tắc sổ tay').props.onChange({ target: { value: 'all' } });
+  dialog = openBulkDialog(render, resolve);
+  await submitDialog(dialog);
+  button(render(), 'Lưu & Đóng').props.onClick();
+  assert.equal(saved.length, 1);
+  assert.deepEqual(saved[0], { entries: [entries[0], entries[3]], attached: ['Linked B'] });
+  const reopened = screenHarness(createLorebookManager, { lorebookStore }, {
+    initialEntries: saved[0].entries, initialAttached: saved[0].attached, characterId: 'hero.json', onSave() {}, onClose() {},
+  });
+  choice(reopened(), 'Chọn nguồn sổ tay nhân vật').props.onChange({ target: { value: 'Linked A' } });
+  assert.deepEqual(component(reopened(), 'LorebookEntryList').props.entries, [], 'An exhausted link must not restore its original entries when reopened');
+}
+
+console.log('Phase 2 bulk deletion: scoped default contents, filters, atomic saves, cancellation, retries, and reloads PASS');

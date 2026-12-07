@@ -225,6 +225,7 @@ export const copiedAssets = Object.freeze([
   Object.freeze(['src/features/world-info/ui/lorebook-entry-editor.js', 'assets/recovered/features/world-info/ui/lorebook-entry-editor.js']),
   Object.freeze(['src/features/world-info/ui/lorebook-entry-item.js', 'assets/recovered/features/world-info/ui/lorebook-entry-item.js']),
   Object.freeze(['src/features/world-info/ui/lorebook-entry-list.js', 'assets/recovered/features/world-info/ui/lorebook-entry-list.js']),
+  Object.freeze(['src/features/world-info/entry-deletion.js', 'assets/recovered/features/world-info/entry-deletion.js']),
   Object.freeze(['src/features/world-info/ui/lorebook-library.js', 'assets/recovered/features/world-info/ui/lorebook-library.js']),
   Object.freeze(['src/features/world-info/ui/lorebook-manager.js', 'assets/recovered/features/world-info/ui/lorebook-manager.js']),
   Object.freeze(['src/features/world-info/ui/relevance-test-dialog.js', 'assets/recovered/features/world-info/ui/relevance-test-dialog.js']),

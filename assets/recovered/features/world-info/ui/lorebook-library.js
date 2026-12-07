@@ -1,5 +1,5 @@
 import { createChoiceSelect } from "../../../ui/components/dialog-focus.js";
-import { createBulkDeleteDialog } from "../../../ui/components/bulk-delete-dialog.js";
+import { filterLorebookEntries, deleteSelectedLorebookEntries, pruneExhaustedLorebookLinks } from "../entry-deletion.js";
 
 const CHAR_BOOK_PREFIX = "__char__:";
 
@@ -93,7 +93,6 @@ export function createLorebookUploadControl(getDependencies) {
 
 export function createLorebookLibrary(getDependencies) {
   const ChoiceSelect = createChoiceSelect(getDependencies);
-  const BulkDeleteDialog = createBulkDeleteDialog(getDependencies);
   return function LorebookLibrary() {
     const {
       FileNameDialog,
@@ -113,7 +112,7 @@ export function createLorebookLibrary(getDependencies) {
       renameLorebook,
       updateLorebook,
       deleteLorebook,
-      deleteLorebookStrict
+      updateLorebookStrict
     } = lorebookStore();
 
     const charStoreApi = typeof characterStore === "function" ? characterStore() : { characters: [] };
@@ -121,6 +120,7 @@ export function createLorebookLibrary(getDependencies) {
     const updateCharacterByFileName = charStoreApi.updateCharacter || null;
     const setActiveCharacterFileName = charStoreApi.setActiveCharacterFileName || null;
     const updateActiveCharacter = charStoreApi.updateActiveCharacter || null;
+    const updateCharacterById = charStoreApi.updateCharacterById || null;
 
     const toastApi = typeof useToast === "function" ? useToast() : null;
     const showToast = toastApi?.showToast || (() => {});
@@ -160,6 +160,7 @@ export function createLorebookLibrary(getDependencies) {
     const [isMergeDialogOpen, setIsMergeDialogOpen] = (0, react.useState)(false);
     const [mergeSourceId, setMergeSourceId] = (0, react.useState)("");
     const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = (0, react.useState)(false);
+    const [filterMode, setFilterMode] = (0, react.useState)("all");
 
     const fileInputRef = (0, react.useRef)(null);
     const menuRef = (0, react.useRef)(null);
@@ -167,6 +168,42 @@ export function createLorebookLibrary(getDependencies) {
 
     const activeBook = allBooks.find(book => book.id === selectedId) || allBooks[0] || null;
     const effectiveSelectedId = activeBook?.id || "";
+    const deletionScope = JSON.stringify([effectiveSelectedId, filterMode]);
+    const deletionScopeRef = (0, react.useRef)(deletionScope);
+    deletionScopeRef.current = deletionScope;
+    const canDeleteEntries = Boolean(activeBook && filterLorebookEntries(activeBook.entries, filterMode).length > 0);
+
+    const handleDeleteEntries = async (selectedIds, expectedEntries) => {
+      if (!activeBook) throw new Error("Không tìm thấy sổ tay đang chọn.");
+      const guard = () => {
+        if (deletionScopeRef.current !== deletionScope) {
+          throw new Error("Phạm vi sổ tay đã thay đổi. Vui lòng mở lại hộp xóa và chọn lại.");
+        }
+      };
+      guard();
+      let deletedCount = 0;
+      if (activeBook.kind === "standalone") {
+        await updateLorebookStrict(activeBook.name, current => {
+          const result = deleteSelectedLorebookEntries(current.book?.entries || [], expectedEntries, selectedIds, filterMode);
+          deletedCount = result.deletedCount;
+          return { ...current, book: { ...(current.book || {}), entries: result.entries } };
+        }, guard);
+      } else {
+        if (typeof updateCharacterById !== "function") throw new Error("Không thể lưu sổ tay của nhân vật.");
+        await updateCharacterById(activeBook.fileName, currentCard => {
+          const result = deleteSelectedLorebookEntries(currentCard.char_book?.entries || [], expectedEntries, selectedIds, filterMode);
+          deletedCount = result.deletedCount;
+          return {
+            ...currentCard,
+            char_book: { ...(currentCard.char_book || {}), entries: result.entries },
+            ...(Array.isArray(currentCard.attached_lorebooks) ? {
+              attached_lorebooks: pruneExhaustedLorebookLinks(currentCard.attached_lorebooks, result.exhaustedSources)
+            } : {})
+          };
+        }, guard);
+      }
+      return deletedCount;
+    };
 
     if (typeof react.useEffect === "function") {
       (0, react.useEffect)(() => {
@@ -347,7 +384,10 @@ export function createLorebookLibrary(getDependencies) {
                 (0, jsxRuntime.jsx)(ChoiceSelect, {
                   label: "Chọn sổ tay thế giới",
                   value: effectiveSelectedId,
-                  onChange: event => setSelectedId(event.target.value),
+                  onChange: event => {
+                    setIsBulkDeleteDialogOpen(false);
+                    setSelectedId(event.target.value);
+                  },
                   className: "flex-grow min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500",
                   options: allBooks.length === 0
                     ? [{ value: "", label: "Chưa có sổ tay nào" }]
@@ -436,7 +476,7 @@ export function createLorebookLibrary(getDependencies) {
                         (0, jsxRuntime.jsx)("button", {
                           type: "button",
                           role: "menuitem",
-                          disabled: lorebooks.length === 0,
+                          disabled: !canDeleteEntries,
                           onClick: () => runMenuAction(() => setIsBulkDeleteDialogOpen(true)),
                           className: "w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-950/60 disabled:opacity-40 disabled:cursor-not-allowed",
                           children: "Xóa tất cả"
@@ -470,7 +510,16 @@ export function createLorebookLibrary(getDependencies) {
         activeBook && LorebookEntryList
           ? (0, jsxRuntime.jsx)(LorebookEntryList, {
               entries: activeBook.entries,
-              onUpdate: handleUpdateEntries
+              onUpdate: handleUpdateEntries,
+              filterMode,
+              onFilterChange: setFilterMode,
+              isBulkDeleteOpen: isBulkDeleteDialogOpen,
+              onBulkDeleteClose: () => setIsBulkDeleteDialogOpen(false),
+              bulkDeleteScopeKey: effectiveSelectedId,
+              bulkDeleteScopeLabel: activeBook.name,
+              returnFocusRef: optionsButtonRef,
+              onDeleteEntries: handleDeleteEntries,
+              onBulkDeleteComplete: deletedCount => showToast(`Đã xóa ${deletedCount} quy tắc.`, "success")
             })
           : (0, jsxRuntime.jsx)("div", {
               className: "flex items-center justify-center py-16 bg-slate-800/30 rounded-xl border-2 border-dashed border-slate-700",
@@ -565,19 +614,6 @@ export function createLorebookLibrary(getDependencies) {
               })
             ]
           })
-        }),
-        isBulkDeleteDialogOpen && (0, jsxRuntime.jsx)(BulkDeleteDialog, {
-          title: "Xóa sổ tay",
-          description: "Chọn các sổ tay muốn xóa. Sổ tay mặc định của nhân vật được giữ lại.",
-          items: lorebooks.map(book => ({
-            id: book.name,
-            label: book.name,
-            description: `${book.book?.entries?.length || 0} quy tắc${book.isGlobal || book.book?.isGlobal ? " · Toàn cầu" : ""}`
-          })),
-          onDelete: name => deleteLorebookStrict(name),
-          onClose: () => setIsBulkDeleteDialogOpen(false),
-          returnFocusRef: optionsButtonRef,
-          onComplete: deletedCount => showToast(`Đã xóa ${deletedCount} sổ tay.`, "success")
         }),
         (0, jsxRuntime.jsx)(FileNameDialog, {
           isOpen: isExportDialogOpen,

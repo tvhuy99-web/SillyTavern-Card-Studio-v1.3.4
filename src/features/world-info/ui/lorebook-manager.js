@@ -1,4 +1,5 @@
 import { createChoiceSelect } from '../../../ui/components/dialog-focus.js';
+import { filterLorebookEntries, deleteSelectedLorebookEntries, pruneExhaustedLorebookLinks } from '../entry-deletion.js';
 export function createLorebookManager(getDependencies) {
   const ChoiceSelect = createChoiceSelect(getDependencies);
   return function LorebookManager({
@@ -54,11 +55,21 @@ export function createLorebookManager(getDependencies) {
     const [duplicateName, setDuplicateName] = react.useState('');
     const [isMergeDialogOpen, setIsMergeDialogOpen] = react.useState(false);
     const [mergeSourceName, setMergeSourceName] = react.useState('');
+    const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = react.useState(false);
+    const [filterMode, setFilterMode] = react.useState('all');
 
     const { statusMap } = useEmbeddingSync(characterId || '', entries);
     const dialogRef = react.useRef(null);
     const closeButtonRef = react.useRef(null);
     const menuRef = react.useRef(null);
+    const optionsButtonRef = react.useRef(null);
+    const entriesRef = react.useRef(entries);
+    const attachedBooksRef = react.useRef(attachedBooks);
+    const deletionScope = JSON.stringify([characterId, selectedSource, filterMode]);
+    const deletionScopeRef = react.useRef(deletionScope);
+    entriesRef.current = entries;
+    attachedBooksRef.current = attachedBooks;
+    deletionScopeRef.current = deletionScope;
 
     const visibleEntries = react.useMemo(
       () => (
@@ -68,6 +79,27 @@ export function createLorebookManager(getDependencies) {
       ),
       [entries, selectedSource],
     );
+    const canDeleteEntries = filterLorebookEntries(visibleEntries, filterMode).length > 0;
+
+    const handleDeleteVisibleEntries = async (selectedIds, expectedEntries) => {
+      if (deletionScopeRef.current !== deletionScope) {
+        throw new Error('Phạm vi sổ tay đã thay đổi. Vui lòng mở lại hộp xóa và chọn lại.');
+      }
+      const currentEntries = entriesRef.current;
+      const isCurrentSource = entry => (entry.source_lorebook || '__internal__') === selectedSource;
+      const currentVisible = currentEntries.filter(isCurrentSource);
+      const result = deleteSelectedLorebookEntries(currentVisible, expectedEntries, selectedIds, filterMode);
+      const selectedIndexes = new Set(selectedIds.map(Number));
+      let visibleIndex = 0;
+      const nextEntries = currentEntries.filter(entry => !isCurrentSource(entry) || !selectedIndexes.has(visibleIndex++));
+      const nextAttached = pruneExhaustedLorebookLinks(attachedBooksRef.current, result.exhaustedSources);
+      entriesRef.current = nextEntries;
+      attachedBooksRef.current = nextAttached;
+      setEntries(nextEntries);
+      setAttachedBooks(nextAttached);
+      if (selectedSource !== '__internal__' && !nextAttached.includes(selectedSource)) setSelectedSource('__internal__');
+      return result.deletedCount;
+    };
 
     const handleCloseWithSave = () => {
       onSave(entries, attachedBooks);
@@ -234,7 +266,10 @@ export function createLorebookManager(getDependencies) {
                 jsxRuntime.jsxs(ChoiceSelect, {
                   'aria-label': 'Chọn nguồn sổ tay nhân vật',
                   value: selectedSource,
-                  onChange: event => setSelectedSource(event.target.value),
+                  onChange: event => {
+                    setIsBulkDeleteDialogOpen(false);
+                    setSelectedSource(event.target.value);
+                  },
                   className: 'flex-grow min-w-0 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm font-medium text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500',
                   children: [
                     jsxRuntime.jsx('option', {
@@ -252,6 +287,7 @@ export function createLorebookManager(getDependencies) {
                   className: 'relative flex-shrink-0',
                   children: [
                     jsxRuntime.jsx('button', {
+                      ref: optionsButtonRef,
                       type: 'button',
                       'aria-haspopup': 'menu',
                       'aria-expanded': isOptionsOpen ? 'true' : 'false',
@@ -299,6 +335,14 @@ export function createLorebookManager(getDependencies) {
                           className: 'w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-950/60',
                           children: 'Gỡ liên kết sổ tay này',
                         }),
+                        jsxRuntime.jsx('button', {
+                          type: 'button',
+                          role: 'menuitem',
+                          disabled: !canDeleteEntries,
+                          onClick: () => runMenuAction(() => setIsBulkDeleteDialogOpen(true)),
+                          className: 'w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-950/60 disabled:opacity-40 disabled:cursor-not-allowed',
+                          children: 'Xóa tất cả',
+                        }),
                       ],
                     }),
                   ],
@@ -314,6 +358,15 @@ export function createLorebookManager(getDependencies) {
             onUpdate: handleUpdateVisibleEntries,
             className: 'flex-grow min-h-0',
             statusMap,
+            filterMode,
+            onFilterChange: setFilterMode,
+            isBulkDeleteOpen: isBulkDeleteDialogOpen,
+            onBulkDeleteClose: () => setIsBulkDeleteDialogOpen(false),
+            bulkDeleteScopeKey: JSON.stringify([characterId, selectedSource]),
+            bulkDeleteScopeLabel: selectedSource === '__internal__' ? 'Sổ tay Gốc (Mặc định)' : selectedSource,
+            returnFocusRef: optionsButtonRef,
+            onDeleteEntries: handleDeleteVisibleEntries,
+            onBulkDeleteComplete: deletedCount => showToast(`Đã xóa ${deletedCount} quy tắc.`, 'success'),
           }),
         }),
         isDuplicateDialogOpen && jsxRuntime.jsx('div', {

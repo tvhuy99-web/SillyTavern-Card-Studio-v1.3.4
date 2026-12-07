@@ -2,6 +2,20 @@ import { createAnchoredDialog, createChoiceSelect } from "../../../ui/components
 
 const LONG_PRESS_DELAY_MS = 500;
 
+export const PROMPT_FILTER_OPTIONS = Object.freeze([
+  { value: "all", label: "Tất cả" },
+  { value: "enabled", label: "Đã bật" },
+  { value: "disabled", label: "Đã tắt" }
+]);
+
+export function getFilteredPromptRows(prompts, filterMode = "all") {
+  return prompts.map((prompt, originalIndex) => ({ prompt, originalIndex })).filter(({ prompt }) => (
+    filterMode === "enabled"
+      ? prompt.enabled === true
+      : filterMode !== "disabled" || !prompt.enabled
+  ));
+}
+
 export function createPromptListItem(getDependencies) {
   return function PromptListItem({
     prompt: propPrompt,
@@ -132,7 +146,9 @@ export function createPromptManager(getDependencies) {
   const ActionMenu = createAnchoredDialog(getDependencies);
   return function PromptManager({
     preset,
-    onUpdate
+    onUpdate,
+    filterMode: controlledFilterMode,
+    onFilterChange
   }) {
     const {
       react,
@@ -146,7 +162,9 @@ export function createPromptManager(getDependencies) {
     const toastApi = typeof useToast === "function" ? useToast() : null;
     const showToast = toastApi?.showToast || (() => {});
 
-    const [filterMode, setFilterMode] = (0, react.useState)("all");
+    const [localFilterMode, setLocalFilterMode] = (0, react.useState)("all");
+    const filterMode = controlledFilterMode ?? localFilterMode;
+    const setFilterMode = onFilterChange || setLocalFilterMode;
     const [movingPromptIndex, setMovingPromptIndex] = (0, react.useState)(null);
     const [editingPromptIndex, setEditingPromptIndex] = (0, react.useState)(null);
     const [actionPromptIndex, setActionPromptIndex] = (0, react.useState)(null);
@@ -234,14 +252,7 @@ export function createPromptManager(getDependencies) {
       handleCloseEdit();
     }, [editingPromptIndex, handleUpdatePrompt, handleCloseEdit]);
 
-    const filteredPrompts = (0, react.useMemo)(() => prompts.map((prompt, index) => ({
-      prompt,
-      originalIndex: index
-    })).filter(({ prompt }) => (
-      filterMode === "enabled"
-        ? prompt.enabled === true
-        : filterMode !== "disabled" || !prompt.enabled
-    )), [prompts, filterMode]);
+    const filteredPrompts = (0, react.useMemo)(() => getFilteredPromptRows(prompts, filterMode), [prompts, filterMode]);
 
     const handleMovePrompt = (0, react.useCallback)(targetIndex => {
       if (movingPromptIndex === null || movingPromptIndex === targetIndex) {
@@ -273,11 +284,7 @@ export function createPromptManager(getDependencies) {
             value: filterMode,
             onChange: event => setFilterMode(event.target.value),
             className: "bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-200 focus:outline-none focus:ring-2 focus:ring-sky-500",
-            options: [
-              { value: "all", label: "Tất cả" },
-              { value: "enabled", label: "Đã bật" },
-              { value: "disabled", label: "Đã tắt" }
-            ]
+            options: PROMPT_FILTER_OPTIONS
           })
         }),
         movingPrompt && (0, jsxRuntime.jsxs)("div", {

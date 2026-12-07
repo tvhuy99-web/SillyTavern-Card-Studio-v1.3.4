@@ -4,17 +4,30 @@ export function createBulkDeleteDialog(getDependencies) {
     description,
     items,
     onDelete,
+    onDeleteSelected,
+    selectionKey,
     onClose,
     onComplete,
     returnFocusRef,
   }) {
     const { react, jsxRuntime } = getDependencies();
-    const [selectedIds, setSelectedIds] = react.useState(() => new Set());
+    const [selection, setSelection] = react.useState(() => ({ key: selectionKey, ids: new Set() }));
     const [isDeleting, setIsDeleting] = react.useState(false);
-    const [error, setError] = react.useState('');
+    const [failure, setFailure] = react.useState(null);
     const dialogRef = react.useRef(null);
     const cancelRef = react.useRef(null);
     const pendingRef = react.useRef(false);
+    const scopeRef = react.useRef(selectionKey);
+    scopeRef.current = selectionKey;
+
+    // Index-based candidates are valid only for the displayed scope and snapshot.
+    // Clear during this render so an old selection cannot briefly target new rows.
+    const selectedIds = selection.key === selectionKey ? selection.ids : new Set();
+    if (selection.key !== selectionKey) {
+      setSelection({ key: selectionKey, ids: new Set() });
+      if (failure) setFailure(null);
+    }
+    const error = selection.key === selectionKey && failure && failure.key === selectionKey ? failure.message : '';
 
     const selectedItems = items.filter(item => selectedIds.has(item.id));
     const allSelected = items.length > 0 && selectedItems.length === items.length;
@@ -36,41 +49,57 @@ export function createBulkDeleteDialog(getDependencies) {
     };
 
     const toggleItem = id => {
-      if (pendingRef.current) return;
-      setSelectedIds(previous => {
-        const next = new Set(previous);
+      if (pendingRef.current || scopeRef.current !== selectionKey) return;
+      setSelection(previous => {
+        const next = new Set(previous.key === selectionKey ? previous.ids : []);
         if (next.has(id)) next.delete(id);
         else next.add(id);
-        return next;
+        return { key: selectionKey, ids: next };
       });
     };
 
     const toggleAll = () => {
-      if (pendingRef.current) return;
-      setSelectedIds(allSelected ? new Set() : new Set(items.map(item => item.id)));
+      if (pendingRef.current || scopeRef.current !== selectionKey) return;
+      setSelection({ key: selectionKey, ids: allSelected ? new Set() : new Set(items.map(item => item.id)) });
     };
 
     const confirm = async () => {
-      if (pendingRef.current || selectedItems.length === 0) return;
+      if (pendingRef.current || scopeRef.current !== selectionKey || selectedItems.length === 0) return;
       pendingRef.current = true;
       setIsDeleting(true);
-      setError('');
+      setFailure(null);
       let deletedCount = 0;
-      for (const item of selectedItems) {
+      if (onDeleteSelected) {
+        // Content lists must be saved once; repeated updates from one snapshot
+        // would restore entries removed by an earlier iteration.
         try {
-          const deleted = await onDelete(item.id);
-          if (deleted !== false) deletedCount++;
-          setSelectedIds(previous => {
-            const next = new Set(previous);
-            next.delete(item.id);
-            return next;
-          });
+          const count = await onDeleteSelected(selectedItems.map(item => item.id));
+          deletedCount = typeof count === 'number' ? count : selectedItems.length;
         } catch (cause) {
           const detail = cause instanceof Error ? cause.message : String(cause);
-          setError(`${deletedCount > 0 ? `Đã xóa ${deletedCount} mục. ` : ''}Không thể xóa "${item.label}". ${detail}`);
+          setFailure({ key: selectionKey, message: `Không thể xóa các mục đã chọn. ${detail}` });
           pendingRef.current = false;
           setIsDeleting(false);
           return;
+        }
+      } else {
+        for (const item of selectedItems) {
+          try {
+            const deleted = await onDelete(item.id);
+            if (deleted !== false) deletedCount++;
+            setSelection(previous => {
+              if (previous.key !== selectionKey) return previous;
+              const next = new Set(previous.ids);
+              next.delete(item.id);
+              return { key: selectionKey, ids: next };
+            });
+          } catch (cause) {
+            const detail = cause instanceof Error ? cause.message : String(cause);
+            setFailure({ key: selectionKey, message: `${deletedCount > 0 ? `Đã xóa ${deletedCount} mục. ` : ''}Không thể xóa "${item.label}". ${detail}` });
+            pendingRef.current = false;
+            setIsDeleting(false);
+            return;
+          }
         }
       }
       pendingRef.current = false;

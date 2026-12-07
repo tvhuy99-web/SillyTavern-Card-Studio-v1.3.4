@@ -1,5 +1,6 @@
 import { createChoiceSelect } from "../../../ui/components/dialog-focus.js";
 import { createBulkDeleteDialog } from "../../../ui/components/bulk-delete-dialog.js";
+import { getFilteredPromptRows, PROMPT_FILTER_OPTIONS } from "./prompt-manager.js";
 
 export function createPresetScreen(getDependencies) {
   const ChoiceSelect = createChoiceSelect(getDependencies);
@@ -24,7 +25,7 @@ export function createPresetScreen(getDependencies) {
       error,
       addPreset,
       deleteActivePreset,
-      deletePresetByName,
+      updatePresetByName,
       updateActivePreset,
       setActivePresetName,
       duplicatePreset,
@@ -37,13 +38,39 @@ export function createPresetScreen(getDependencies) {
     const [nameDialogState, setNameDialogState] = (0, react.useState)(null);
     const [isOptionsOpen, setIsOptionsOpen] = (0, react.useState)(false);
     const [isBulkDeleteOpen, setIsBulkDeleteOpen] = (0, react.useState)(false);
+    const [promptFilterMode, setPromptFilterMode] = (0, react.useState)("all");
+    const [promptListVersion, setPromptListVersion] = (0, react.useState)(0);
     const fileInputRef = (0, react.useRef)(null);
     const menuRef = (0, react.useRef)(null);
     const optionsButtonRef = (0, react.useRef)(null);
     const { showToast } = useToast();
 
     const activePreset = presets.find(preset => preset.name === activePresetName) || null;
-    const deletablePresets = presets.filter(preset => preset.name !== "Mặc định");
+    const prompts = activePreset?.prompts || [];
+    const filteredPromptRows = getFilteredPromptRows(prompts, promptFilterMode);
+    const promptFilterLabel = PROMPT_FILTER_OPTIONS.find(option => option.value === promptFilterMode)?.label || "Tất cả";
+    const promptSnapshot = (0, react.useMemo)(() => JSON.stringify(prompts), [prompts]);
+    const selectionKey = `${activePreset?.name || ""}\u0000${promptFilterMode}\u0000${promptSnapshot}`;
+
+    const deleteSelectedPrompts = async selectedIds => {
+      if (!activePreset) return 0;
+      const selected = new Set(selectedIds);
+      const selectedIndices = new Set(filteredPromptRows
+        .filter(row => selected.has(String(row.originalIndex)))
+        .map(row => row.originalIndex));
+      if (selectedIndices.size === 0) return 0;
+      await updatePresetByName(activePreset.name, current => {
+        const currentPrompts = current.prompts || [];
+        if (JSON.stringify(currentPrompts) !== promptSnapshot) {
+          throw new Error("Danh sách lời nhắc đã thay đổi. Vui lòng chọn lại các lời nhắc muốn xóa.");
+        }
+        return {
+          ...current,
+          prompts: currentPrompts.filter((_, index) => !selectedIndices.has(index))
+        };
+      });
+      return selectedIndices.size;
+    };
 
     if (typeof react.useEffect === "function") {
       (0, react.useEffect)(() => {
@@ -176,8 +203,11 @@ export function createPresetScreen(getDependencies) {
                         (0, jsxRuntime.jsx)("button", {
                           type: "button",
                           role: "menuitem",
-                          disabled: deletablePresets.length === 0,
-                          onClick: () => runMenuAction(() => setIsBulkDeleteOpen(true)),
+                          disabled: filteredPromptRows.length === 0,
+                          onClick: () => runMenuAction(() => {
+                            setActiveSubTab("prompts");
+                            setIsBulkDeleteOpen(true);
+                          }),
                           className: "w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-950/60 disabled:opacity-40 disabled:cursor-not-allowed",
                           children: "Xóa tất cả"
                         })
@@ -247,8 +277,10 @@ export function createPresetScreen(getDependencies) {
                 }),
                 activeSubTab === "prompts" && (0, jsxRuntime.jsx)(PromptManager, {
                   preset: activePreset,
-                  onUpdate: updateActivePreset
-                })
+                  onUpdate: updateActivePreset,
+                  filterMode: promptFilterMode,
+                  onFilterChange: setPromptFilterMode
+                }, `${activePreset.name}:${promptListVersion}`)
               ]
             })
           ]
@@ -260,13 +292,20 @@ export function createPresetScreen(getDependencies) {
           })
         }),
         isBulkDeleteOpen && (0, jsxRuntime.jsx)(BulkDeleteDialog, {
-          title: "Xóa Preset",
-          description: "Chọn các preset muốn xóa rồi nhấn OK. Preset Mặc định được giữ lại.",
-          items: deletablePresets.map(preset => ({ id: preset.name, label: preset.name })),
+          title: "Xóa lời nhắc",
+          description: `Preset: ${activePreset?.name || ""}. Bộ lọc: ${promptFilterLabel}. Chọn các lời nhắc muốn xóa rồi nhấn OK.`,
+          items: filteredPromptRows.map(({ prompt, originalIndex }) => ({
+            id: String(originalIndex),
+            label: prompt.name?.trim() || "Untitled Prompt"
+          })),
+          selectionKey,
           returnFocusRef: optionsButtonRef,
-          onDelete: name => name !== "Mặc định" ? deletePresetByName(name) : false,
+          onDeleteSelected: deleteSelectedPrompts,
           onClose: () => setIsBulkDeleteOpen(false),
-          onComplete: deletedCount => showToast(`Đã xóa ${deletedCount} preset.`, "success")
+          onComplete: deletedCount => {
+            setPromptListVersion(version => version + 1);
+            showToast(`Đã xóa ${deletedCount} lời nhắc.`, "success");
+          }
         }),
         (0, jsxRuntime.jsx)(FileNameDialog, {
           isOpen: isExportDialogOpen,
