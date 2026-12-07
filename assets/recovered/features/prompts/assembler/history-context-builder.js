@@ -1,3 +1,4 @@
+import { partitionTurnMemory } from '../../chat/history-policy.js';
 import { extractStoryContent } from '../../../../m4/features/prompts/story-content.js';
 
 function yieldMacrotask() {
@@ -34,6 +35,7 @@ export async function buildHistoryContext({
   historyMessages,
   longTermSummaries,
   summaryChunkSize,
+  turnHistoryKeep,
   contextMode,
   userName,
   characterName,
@@ -44,15 +46,21 @@ export async function buildHistoryContext({
   expandMacros,
   deps,
 }) {
-  const longTermSummaryText = longTermSummaries.length > 0
-    ? `${longTermSummaries.join('\n\n---\n\n')}`
+  const turnMemory = summaryChunkSize === 0
+    ? partitionTurnMemory(historyMessages, longTermSummaries, turnHistoryKeep)
+    : null;
+  const promptSummaries = turnMemory ? turnMemory.summaries : longTermSummaries;
+  const longTermSummaryText = promptSummaries.length > 0
+    ? `${promptSummaries.join('\n\n---\n\n')}`
     : 'Đây là khởi đầu của cuộc trò chuyện.';
 
   const pageStartIndex = findCurrentPageStartIndex(
     historyMessages,
     longTermSummaries.length * summaryChunkSize,
   );
-  let currentPageMessages = historyMessages.slice(pageStartIndex);
+  let currentPageMessages = turnMemory
+    ? turnMemory.messages
+    : historyMessages.slice(pageStartIndex);
   if (contextMode === 'ai_only') {
     currentPageMessages = currentPageMessages.filter(
       message => message.role === 'model' || message.role === 'system',
@@ -176,6 +184,7 @@ export async function buildHistoryContext({
   const lastTurnText = lastTurnLines.join('\n');
 
   return {
+    promptSummaries,
     longTermSummaryText,
     currentPageLines,
     currentPageHistoryText,

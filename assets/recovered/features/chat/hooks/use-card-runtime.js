@@ -1,3 +1,4 @@
+import { useSessionView } from './session-view.js';
 import { firstChangedHistoryIndex, invalidateHistorySummaries } from '../history-policy.js';
 import { createHostRpcDispatcher, authorizeFrameRpc, createFrameIdentityReader, isFrameMessageOrigin, frameMessageTargetOrigin, postFrameMessage } from '../../../../m4/runtime/card-runtime/host/rpc-dispatcher.js';
 import { createRuntimeGenerationTasks, createRuntimeGenerationService } from '../../../../m4/runtime/card-runtime/host/generation-tasks.js';
@@ -31,7 +32,7 @@ export function useCardRuntime(dependencies, options) {
 function useRuntimeBridge(deps, { logSystemMessage, executeSlashCommands, saveSession, changePreset }) {
   const { useMemo, useCallback, useEffect } = deps.react;
   const { sessionStore, lorebookStore, runtimeState } = deps;
-  const { quickReplies, setQuickReplies, scriptButtons, setScriptButtons, isInputLocked, setIsInputLocked, isAutoLooping, setIsAutoLooping } = sessionStore();
+  const { quickReplies, setQuickReplies, scriptButtons, setScriptButtons, isInputLocked, setIsInputLocked, isAutoLooping, setIsAutoLooping } = useSessionView(sessionStore);
   const readState = () => sessionStore.getState();
   const findFrame = source => deps.frames().find(frame => frame.contentWindow === source);
   const isActiveSource = (source, event) => {
@@ -45,7 +46,7 @@ function useRuntimeBridge(deps, { logSystemMessage, executeSlashCommands, saveSe
     const compact = deps.turnPolicy.compactModelMessages(messages, { keepLatest: true }).messages;
     const state = readState();
     const changed = firstChangedHistoryIndex(state.messages,messages);
-    const patch = {messages:compact,...(changed<0?{}:invalidateHistorySummaries(state,changed,deps.readContextSettings(),deps.countTurns))};
+    const patch = {messages:compact,...(changed<0?{}:invalidateHistorySummaries(state,changed,deps.readContextSettings(),deps.countTurns,compact))};
     state.setSessionData(patch);
     await saveSession?.(patch);
     return deps.formatHistory(compact, state.persona?.name || 'User', state.card?.name || 'Character', true);
