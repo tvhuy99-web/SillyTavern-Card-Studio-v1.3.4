@@ -1,4 +1,5 @@
 import { createChoiceSelect } from "../../../ui/components/dialog-focus.js";
+import { createBulkDeleteDialog } from "../../../ui/components/bulk-delete-dialog.js";
 
 const CHAR_BOOK_PREFIX = "__char__:";
 
@@ -92,6 +93,7 @@ export function createLorebookUploadControl(getDependencies) {
 
 export function createLorebookLibrary(getDependencies) {
   const ChoiceSelect = createChoiceSelect(getDependencies);
+  const BulkDeleteDialog = createBulkDeleteDialog(getDependencies);
   return function LorebookLibrary() {
     const {
       FileNameDialog,
@@ -110,7 +112,8 @@ export function createLorebookLibrary(getDependencies) {
       createLorebook,
       renameLorebook,
       updateLorebook,
-      deleteLorebook
+      deleteLorebook,
+      deleteLorebookStrict
     } = lorebookStore();
 
     const charStoreApi = typeof characterStore === "function" ? characterStore() : { characters: [] };
@@ -156,9 +159,11 @@ export function createLorebookLibrary(getDependencies) {
     const [nameInput, setNameInput] = (0, react.useState)("");
     const [isMergeDialogOpen, setIsMergeDialogOpen] = (0, react.useState)(false);
     const [mergeSourceId, setMergeSourceId] = (0, react.useState)("");
+    const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = (0, react.useState)(false);
 
     const fileInputRef = (0, react.useRef)(null);
     const menuRef = (0, react.useRef)(null);
+    const optionsButtonRef = (0, react.useRef)(null);
 
     const activeBook = allBooks.find(book => book.id === selectedId) || allBooks[0] || null;
     const effectiveSelectedId = activeBook?.id || "";
@@ -356,6 +361,7 @@ export function createLorebookLibrary(getDependencies) {
                       type: "button",
                       "aria-haspopup": "menu",
                       "aria-expanded": isOptionsOpen ? "true" : "false",
+                      ref: optionsButtonRef,
                       onClick: () => setIsOptionsOpen(open => !open),
                       className: "px-3.5 py-2.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-semibold rounded-lg border border-slate-600 focus:outline-none focus:ring-2 focus:ring-sky-500",
                       children: "Tùy chọn khác"
@@ -426,6 +432,14 @@ export function createLorebookLibrary(getDependencies) {
                           onClick: () => runMenuAction(handleDeleteBook),
                           className: "w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-950/60 disabled:opacity-40 disabled:cursor-not-allowed",
                           children: "Xóa"
+                        }),
+                        (0, jsxRuntime.jsx)("button", {
+                          type: "button",
+                          role: "menuitem",
+                          disabled: lorebooks.length === 0,
+                          onClick: () => runMenuAction(() => setIsBulkDeleteDialogOpen(true)),
+                          className: "w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-950/60 disabled:opacity-40 disabled:cursor-not-allowed",
+                          children: "Xóa tất cả"
                         })
                       ]
                     })
@@ -551,6 +565,19 @@ export function createLorebookLibrary(getDependencies) {
               })
             ]
           })
+        }),
+        isBulkDeleteDialogOpen && (0, jsxRuntime.jsx)(BulkDeleteDialog, {
+          title: "Xóa sổ tay",
+          description: "Chọn các sổ tay muốn xóa. Sổ tay mặc định của nhân vật được giữ lại.",
+          items: lorebooks.map(book => ({
+            id: book.name,
+            label: book.name,
+            description: `${book.book?.entries?.length || 0} quy tắc${book.isGlobal || book.book?.isGlobal ? " · Toàn cầu" : ""}`
+          })),
+          onDelete: name => deleteLorebookStrict(name),
+          onClose: () => setIsBulkDeleteDialogOpen(false),
+          returnFocusRef: optionsButtonRef,
+          onComplete: deletedCount => showToast(`Đã xóa ${deletedCount} sổ tay.`, "success")
         }),
         (0, jsxRuntime.jsx)(FileNameDialog, {
           isOpen: isExportDialogOpen,

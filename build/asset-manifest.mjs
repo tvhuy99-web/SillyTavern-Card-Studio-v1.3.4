@@ -29,6 +29,7 @@ export const copiedAssets = Object.freeze([
   Object.freeze(['src/features/rpg/rpg-import.js', 'assets/recovered/features/rpg/rpg-import.js']),
   Object.freeze(['src/ui/settings/gemini-catalog-hook.js', 'assets/recovered/ui/settings/gemini-catalog-hook.js']),
   Object.freeze(['src/ui/components/dialog-focus.js', 'assets/recovered/ui/components/dialog-focus.js']),
+  Object.freeze(['src/ui/components/bulk-delete-dialog.js', 'assets/recovered/ui/components/bulk-delete-dialog.js']),
   Object.freeze(['src/features/world-info/ui/embedding-sync-hook.js', 'assets/recovered/features/world-info/ui/embedding-sync-hook.js']),
   Object.freeze(['src/features/prompts/macro-reference.js', 'assets/recovered/features/prompts/macro-reference.js']),
   Object.freeze(['src/features/presets/preset-file.js', 'assets/recovered/features/presets/preset-file.js']),

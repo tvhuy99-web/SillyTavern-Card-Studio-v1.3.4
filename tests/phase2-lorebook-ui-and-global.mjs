@@ -81,6 +81,7 @@ function createFakeReact(initialStates = []) {
     'Nhập',
     'Xuất',
     'Xóa',
+    'Xóa tất cả',
   ]);
 }
 

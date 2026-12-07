@@ -1,7 +1,9 @@
 import { createChoiceSelect } from "../../../ui/components/dialog-focus.js";
+import { createBulkDeleteDialog } from "../../../ui/components/bulk-delete-dialog.js";
 
 export function createPresetScreen(getDependencies) {
   const ChoiceSelect = createChoiceSelect(getDependencies);
+  const BulkDeleteDialog = createBulkDeleteDialog(getDependencies);
   return function PresetScreen() {
     const {
       FileNameDialog,
@@ -22,6 +24,7 @@ export function createPresetScreen(getDependencies) {
       error,
       addPreset,
       deleteActivePreset,
+      deletePresetByName,
       updateActivePreset,
       setActivePresetName,
       duplicatePreset,
@@ -33,11 +36,14 @@ export function createPresetScreen(getDependencies) {
     const [isExportDialogOpen, setIsExportDialogOpen] = (0, react.useState)(false);
     const [nameDialogState, setNameDialogState] = (0, react.useState)(null);
     const [isOptionsOpen, setIsOptionsOpen] = (0, react.useState)(false);
+    const [isBulkDeleteOpen, setIsBulkDeleteOpen] = (0, react.useState)(false);
     const fileInputRef = (0, react.useRef)(null);
     const menuRef = (0, react.useRef)(null);
+    const optionsButtonRef = (0, react.useRef)(null);
     const { showToast } = useToast();
 
     const activePreset = presets.find(preset => preset.name === activePresetName) || null;
+    const deletablePresets = presets.filter(preset => preset.name !== "Mặc định");
 
     if (typeof react.useEffect === "function") {
       (0, react.useEffect)(() => {
@@ -108,6 +114,7 @@ export function createPresetScreen(getDependencies) {
                   className: "relative flex-shrink-0",
                   children: [
                     (0, jsxRuntime.jsx)("button", {
+                      ref: optionsButtonRef,
                       type: "button",
                       "aria-haspopup": "menu",
                       "aria-expanded": isOptionsOpen ? "true" : "false",
@@ -165,6 +172,14 @@ export function createPresetScreen(getDependencies) {
                           onClick: () => runMenuAction(handleDeletePreset),
                           className: "w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-950/60 disabled:opacity-40 disabled:cursor-not-allowed",
                           children: "Xóa"
+                        }),
+                        (0, jsxRuntime.jsx)("button", {
+                          type: "button",
+                          role: "menuitem",
+                          disabled: deletablePresets.length === 0,
+                          onClick: () => runMenuAction(() => setIsBulkDeleteOpen(true)),
+                          className: "w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-950/60 disabled:opacity-40 disabled:cursor-not-allowed",
+                          children: "Xóa tất cả"
                         })
                       ]
                     })
@@ -243,6 +258,15 @@ export function createPresetScreen(getDependencies) {
             className: "text-center text-slate-500 font-semibold",
             children: "Chọn hoặc tạo mới một preset"
           })
+        }),
+        isBulkDeleteOpen && (0, jsxRuntime.jsx)(BulkDeleteDialog, {
+          title: "Xóa Preset",
+          description: "Chọn các preset muốn xóa rồi nhấn OK. Preset Mặc định được giữ lại.",
+          items: deletablePresets.map(preset => ({ id: preset.name, label: preset.name })),
+          returnFocusRef: optionsButtonRef,
+          onDelete: name => name !== "Mặc định" ? deletePresetByName(name) : false,
+          onClose: () => setIsBulkDeleteOpen(false),
+          onComplete: deletedCount => showToast(`Đã xóa ${deletedCount} preset.`, "success")
         }),
         (0, jsxRuntime.jsx)(FileNameDialog, {
           isOpen: isExportDialogOpen,
