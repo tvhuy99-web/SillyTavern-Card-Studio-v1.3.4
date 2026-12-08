@@ -1,4 +1,5 @@
-import { normalizeTurnHistoryKeep } from '../../../features/chat/history-policy.js';
+import { normalizeTurnHistoryKeep, normalizeSummaryContextTurns } from '../../../features/chat/history-policy.js';
+import { DEFAULT_BATCH_SUMMARY_PROMPT } from '../../../features/chat/summary-generation.js';
 
 export function createSmartContextSettings(getDependencies) {
   return function SmartContextSettings() {
@@ -19,7 +20,8 @@ export function createSmartContextSettings(getDependencies) {
     } = useToast();
     let [settings, setSettings] = (0, react.useState)(smartContextDefaults);
     (0, react.useEffect)(() => {
-      setSettings(getSmartContextSettings());
+      const saved=getSmartContextSettings();
+      setSettings({...saved,summarization_prompt:saved.summarization_prompt || DEFAULT_BATCH_SUMMARY_PROMPT});
     }, []);
     let updateSetting = (field, value) => {
       let nextSettings = {
@@ -50,7 +52,7 @@ export function createSmartContextSettings(getDependencies) {
         children: [(0, jsxRuntime.jsx)("label", {
           htmlFor: "sts-turn-summary-tag",
           className: "block text-sm font-medium text-slate-300",
-          children: "Tên thẻ trích xuất"
+          children: "Tên thẻ tóm tắt (dùng chung)"
         }), (0, jsxRuntime.jsx)("input", {
           id: "sts-turn-summary-tag",
           type: "text",
@@ -86,7 +88,29 @@ export function createSmartContextSettings(getDependencies) {
             onChange: value => updateSetting("summarization_chunk_size", value),
             min: 1,
             max: settings.context_depth || 20,
-            step: 1
+            step: 1,
+            tooltip: "Số lượt gốc trong một lần gọi API. Mỗi lượt tạo một bản tóm tắt độc lập."
+          }), (0, jsxRuntime.jsx)(NumberInput, {
+            label: "Số lượt tóm tắt tham khảo",
+            value: normalizeSummaryContextTurns(settings.summary_context_turns),
+            onChange: value => updateSetting("summary_context_turns", normalizeSummaryContextTurns(value)),
+            min: 0,
+            max: 100,
+            step: 1,
+            tooltip: "Lấy các bản tóm tắt từng lượt hợp lệ gần nhất trước vùng cần xử lý. 0 = không gửi bối cảnh cũ. Gói tổng hợp cũ không được tính là một lượt."
+          }), (0, jsxRuntime.jsxs)("div", {
+            className: "space-y-2",
+            children: [(0, jsxRuntime.jsx)("label", {
+              htmlFor: "sts-turn-summary-tag",
+              className: "block text-sm font-medium text-slate-300",
+              children: "Tên thẻ tóm tắt (dùng chung)"
+            }), (0, jsxRuntime.jsx)("input", {
+              id: "sts-turn-summary-tag",
+              type: "text",
+              className: "w-full rounded-lg bg-slate-800 border border-slate-600 p-3 text-slate-100",
+              value: settings.turn_summary_tag ?? "Tóm tắt ngắn",
+              onChange: event => updateSetting("turn_summary_tag", event.target.value)
+            })]
           }), (0, jsxRuntime.jsx)(SearchableSelect, {
             label: "Chế độ Ghép nối Lịch sử",
             value: settings.context_mode || "standard",
@@ -108,7 +132,7 @@ export function createSmartContextSettings(getDependencies) {
               children: "Lời nhắc Tóm tắt Toàn cục (Global)"
             }), (0, jsxRuntime.jsx)("button", {
               onClick: () => {
-                window.confirm("Bạn có chắc muốn khôi phục Lời nhắc Tóm tắt về mặc định không?") && (updateSetting("summarization_prompt", smartContextDefaults.summarization_prompt), showToast("Đã khôi phục lời nhắc tóm tắt.", "success"));
+                window.confirm("Bạn có chắc muốn khôi phục Lời nhắc Tóm tắt về mặc định không?") && (updateSetting("summarization_prompt", DEFAULT_BATCH_SUMMARY_PROMPT), showToast("Đã khôi phục lời nhắc tóm tắt.", "success"));
               },
               className: "text-xs text-red-400 hover:text-red-300 hover:underline",
               children: "Khôi phục Mặc định"
@@ -120,6 +144,9 @@ export function createSmartContextSettings(getDependencies) {
             onChange: event => updateSetting("summarization_prompt", event.target.value),
             rows: 15,
             className: "font-mono text-xs"
+          }), (0, jsxRuntime.jsx)("p", {
+            className: "text-xs text-slate-400",
+            children: "Có thể tùy chỉnh lời nhắc. Hệ thống luôn bổ sung quy tắc ghi nhớ và định dạng mã lượt bắt buộc. Để trống sẽ dùng lời nhắc mặc định."
           })]
         })]
       })]

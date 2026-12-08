@@ -1,4 +1,5 @@
-import { partitionTurnMemory, partitionMemoryHistory, resolveSummaryRecords } from '../../features/chat/history-policy.js';
+import { partitionTurnMemory, partitionMemoryHistory, resolveSummaryRecords, selectRecentTurnSummaries, normalizeSummaryContextTurns } from '../../features/chat/history-policy.js';
+import { DEFAULT_BATCH_SUMMARY_PROMPT } from '../../features/chat/summary-generation.js';
 
 function resolveDiagnosticDeps(getDependencies) {
   const deps = getDependencies();
@@ -48,7 +49,7 @@ export function createSummaryLogPanel(getDependencies) {
           className: "bg-slate-900/30 border border-slate-700 rounded-lg",
           children: [(0, jsxRuntime.jsx)("summary", {
             className: "p-3 text-sm font-semibold text-amber-400 cursor-pointer",
-            children: "Tóm tắt #" + (index + 1) + (records ? (records[index]?.kind === 'chunk' ? ' · Theo gói' : records[index]?.kind === 'turn' ? ' · Từng lượt' : ' · Phạm vi cũ chưa xác định') : '') + (active.has(index) ? " (Đưa vào bộ nhớ gửi AI)" : " (Đã lưu, chưa đưa vào prompt)")
+            children: "Tóm tắt #" + (index + 1) + (records ? (records[index]?.kind === 'chunk' ? ' · Gói tổng hợp cũ' : records[index]?.kind === 'turn' ? (records[index]?.source === 'batch' ? ' · Từng lượt (theo gói)' : ' · Từng lượt (trích xuất)') : ' · Phạm vi cũ chưa xác định') : '') + (active.has(index) ? " (Đưa vào bộ nhớ gửi AI)" : " (Đã lưu, chưa đưa vào prompt)")
           }), (0, jsxRuntime.jsxs)("div", {
             className: "p-3 border-t border-slate-700 space-y-2",
             children: [(0, jsxRuntime.jsx)(CopyButton, { textToCopy: summary }), (0, jsxRuntime.jsx)("p", {
@@ -72,10 +73,11 @@ export function createSummaryLogPanel(getDependencies) {
     let buildSummaryPreview = summaryIndex => {
       let settings = getSmartContextSettings();
       let chunkSize = summarySize || settings.summarization_chunk_size || 10;
-      let systemPrompt = settings.summarization_prompt || "";
-      let previousSummaries = longTermSummaries.slice(0, summaryIndex).slice(-5);
-      previousSummaries.map((summary, index) => `[Tóm tắt cũ #${index + 1}]: ${summary.substring(0, 100)}...`);
-      let contextDescription = previousSummaries.length > 0 ? `Bao gồm ${previousSummaries.length} gói tóm tắt liền trước.` : "(Chưa có bối cảnh trước đó)";
+      let systemPrompt = settings.summarization_prompt || DEFAULT_BATCH_SUMMARY_PROMPT;
+      const record=records?.[summaryIndex];
+      const previous=record && record.kind!=='unknown' ? selectRecentTurnSummaries(memoryState,record.start,settings.summary_context_turns) : [];
+      const previousSummaries=previous.map(item=>`[Lượt ${item.id}]\n${item.summary}`);
+      const contextDescription=previous.length ? `Bao gồm ${previous.length}/${normalizeSummaryContextTurns(settings.summary_context_turns)} lượt tóm tắt hợp lệ trước mục tiêu (chỉ tham khảo).` : "(Không có tóm tắt từng lượt hợp lệ được chọn làm bối cảnh)";
       let startIndex = 0;
       let endIndex = messages.length;
       let modelCount = 0;
@@ -205,7 +207,7 @@ export function createSummaryLogPanel(getDependencies) {
                   children: ["Tóm tắt #", index + 1]
                 }), (0, jsxRuntime.jsx)("span", {
                   className: "text-[10px] text-slate-500 italic",
-                  children: records ? (records[index]?.kind === 'chunk' ? '(Theo gói)' : records[index]?.kind === 'turn' ? '(Từng lượt)' : '(Phạm vi cũ chưa xác định)') : "(Dữ liệu Bền vững)"
+                  children: records ? (records[index]?.kind === 'chunk' ? '(Gói tổng hợp cũ)' : records[index]?.kind === 'turn' ? (records[index]?.source==='batch' ? '(Từng lượt · theo gói)' : '(Từng lượt · trích xuất)') : '(Phạm vi cũ chưa xác định)') : "(Dữ liệu Bền vững)"
                 })]
               }), (0, jsxRuntime.jsx)("span", {
                 className: " group-open:rotate-90  text-slate-500 text-[10px]",
@@ -219,7 +221,7 @@ export function createSummaryLogPanel(getDependencies) {
                 children: [(0, jsxRuntime.jsxs)("summary", {
                   className: "cursor-pointer text-[10px] text-indigo-400 hover:text-indigo-300 font-bold mb-2 flex items-center gap-2",
                   children: [(0, jsxRuntime.jsx)("span", {
-                    children: "Lời nhắc Tóm tắt (Reconstructed)"
+                    children: "Dữ liệu tạo lại tóm tắt (tham khảo)"
                   }), (0, jsxRuntime.jsx)("span", {
                     className: " group-open/prompt:rotate-90  text-[8px]",
                     "aria-hidden": "true",
@@ -246,7 +248,7 @@ export function createSummaryLogPanel(getDependencies) {
                   className: "text-[10px] text-slate-300 leading-relaxed whitespace-pre-wrap",
                   children: summary
                 })
-              }), onRegenerate && (!records || records[index]?.kind === 'chunk') && (0, jsxRuntime.jsx)("div", {
+              }), onRegenerate && records && ['turn','chunk'].includes(records[index]?.kind) && (0, jsxRuntime.jsx)("div", {
                 className: "flex justify-end pt-2 border-t border-slate-700/30",
                 children: (0, jsxRuntime.jsx)("button", {
                   onClick: () => (async summaryIndex => {
