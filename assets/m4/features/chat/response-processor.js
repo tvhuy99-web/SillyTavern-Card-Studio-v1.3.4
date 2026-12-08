@@ -1,4 +1,4 @@
-import { extractTurnSummary, buildTurnSummaryPatch, captureMemorySettings } from './history-policy.js';
+import { extractTurnSummary, buildTurnSummaryPatch, captureMemorySettings } from '../../../recovered/features/chat/history-policy.js';
 
 export async function processAIResponse(input, deps) {
   const state = deps.getState();

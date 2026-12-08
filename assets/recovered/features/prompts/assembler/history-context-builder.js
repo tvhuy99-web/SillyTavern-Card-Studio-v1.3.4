@@ -1,5 +1,5 @@
 import { partitionTurnMemory, partitionMemoryHistory } from '../../chat/history-policy.js';
-import { extractStoryContent } from '../story-content.js';
+import { extractStoryContent } from '../../../../m4/features/prompts/story-content.js';
 
 function yieldMacrotask() {
   return new Promise(resolve => setTimeout(resolve, 0));

@@ -1,5 +1,5 @@
 import { modelContextContent } from '../chat/turn-policy.js';
-import { summaryHistoryChunkSize, summaryRangesForState } from '../chat/history-policy.js';
+import { summaryHistoryChunkSize, summaryRangesForState } from '../../../recovered/features/chat/history-policy.js';
 import {
   assemblePrompt,
   buildBaseSections,

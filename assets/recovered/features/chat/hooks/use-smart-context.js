@@ -1,5 +1,5 @@
 import { useSessionView } from './session-view.js';
-import { awaitAbortable } from '../../../core/async/cancellation.js';
+import { awaitAbortable } from '../../../../m4/core/async/cancellation.js';
 import { isTurnMemory, planChunkSummary, resolveSummaryRecords, summaryRangesForState, captureMemorySettings } from '../history-policy.js';
 
 export function useSmartContext(dependencies) {
