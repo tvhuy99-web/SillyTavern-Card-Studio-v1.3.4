@@ -27,7 +27,7 @@ export function createQuickConnectionBadge(getDependencies) {
             text: 'text-sky-200',
           };
 
-    const sourceTag = connectionSettings.source === 'openrouter'
+    const sourceTag = connectionSettings.source==='gemini_web'?'WEB':connectionSettings.source === 'openrouter'
       ? 'OR'
       : (connectionSettings.source === 'proxy' ? 'PRX' : 'AI');
 

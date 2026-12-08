@@ -1,7 +1,9 @@
 import { createChoiceSelect } from '../components/dialog-focus.js';
+import { createGeminiWebCatalog, DEFAULT_GEMINI_WEB_MODEL } from '../../providers/gemini-web/text.js';
 import { resolveCatalogTarget, refreshDialogProxyCatalog } from '../../providers/common/model-catalog.js';
 
 function resolveSelectedQuickModel(connectionSettings, proxyProfiles) {
+  if(connectionSettings.source==='gemini_web')return connectionSettings.gemini_web_model||'auto';
   if (connectionSettings.source === 'aistudio') {
     return connectionSettings.aistudio_model || 'gemini-2.5-flash';
   }
@@ -134,7 +136,7 @@ export function createQuickConnectionDialog(getDependencies) {
 
     if (!isOpen) return null;
 
-    const modelOptions = connectionSettings.source === 'gemini'
+    const modelOptions = connectionSettings.source==='gemini_web'?[DEFAULT_GEMINI_WEB_MODEL,...createGeminiWebCatalog().read(),...(connectionSettings.gemini_web_model&&connectionSettings.gemini_web_model!=='auto'?[{id:connectionSettings.gemini_web_model,name:connectionSettings.gemini_web_model}]:[])].filter((m,i,a)=>a.findIndex(other=>other.id===m.id)===i):connectionSettings.source === 'gemini'
       ? geminiModels
       : (connectionSettings.source === 'openrouter'
           ? openRouterModels.map(model => ({
@@ -165,7 +167,8 @@ export function createQuickConnectionDialog(getDependencies) {
     const handleModelChange = event => {
       const nextModelId = event.target.value;
       const nextSettings = { ...connectionSettings };
-      if (connectionSettings.source === 'aistudio') {
+      if(connectionSettings.source==='gemini_web'){nextSettings.gemini_web_model=nextModelId;}
+      else if (connectionSettings.source === 'aistudio') {
         nextSettings.aistudio_model = nextModelId;
       } else if (connectionSettings.source === 'gemini') {
         nextSettings.gemini_model = nextModelId;
@@ -249,6 +252,7 @@ export function createQuickConnectionDialog(getDependencies) {
                         jsxRuntime.jsx('option', { value: 'openrouter', children: 'OpenRouter' }),
                         jsxRuntime.jsx('option', { value: 'proxy', children: 'Proxy' }),
                         jsxRuntime.jsx('option', { value: 'aistudio', children: 'Google / AI Studio' }),
+                        jsxRuntime.jsx('option', {value:'gemini_web',children:'Gemini Web'}),
                       ],
                     }),
                   ],

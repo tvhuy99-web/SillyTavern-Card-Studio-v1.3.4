@@ -2,6 +2,7 @@ import { createChoiceSelect } from '../components/dialog-focus.js';
 import { buildProbeTarget, createModelTestButton } from './model-test-button.js';
 import { useConnectionSettings } from './settings-controller.js';
 import { openAiStudioSession } from '../../providers/aistudio/text.js';
+import { DEFAULT_GEMINI_WEB_MODEL, GEMINI_WEB_THINKING_LEVELS } from '../../providers/gemini-web/text.js';
 
 const THINKING_LEVELS = [
   { value: 'default', label: 'Mặc định theo trang web (AI Studio)' },
@@ -16,6 +17,7 @@ const PROVIDERS = [
   { value: 'openrouter', label: 'OpenRouter' },
   { value: 'proxy', label: 'Reverse Proxy' },
   { value: 'aistudio', label: 'Tài khoản Google / AI Studio' },
+  { value: 'gemini_web', label: 'Gemini Web' },
 ];
 
 export function createConnectionSettingsScreen(jsxRuntime, react, getDependencies) {
@@ -93,6 +95,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
       aiStudioVisible,
       aiStudioVisibilityBusy,
       changeAiStudioVisibility,
+      geminiWebModels,geminiWebLoading,geminiWebStatus,geminiWebVisible,geminiWebVisibilityBusy,loadGeminiWebModels,clearGeminiWebModels,changeGeminiWebVisibility,
       applySettings,
     } = useConnectionSettings({ ...dependencies, react });
 
@@ -126,7 +129,9 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
       ? (auxUseMain ? settings.source : (settings.aux_source || settings.source || 'gemini'))
       : (settings.source || 'gemini');
 
-    const activeProfileId = isAuxTab ? (settings.aux_profile_id || profileId || '') : (profileId || '');
+    const webProfileKey=isAuxTab?'gemini_web_tool_profile_id':'gemini_web_profile_id';
+    const webThinkingKey=isAuxTab?'gemini_web_tool_thinking':'gemini_web_thinking';
+    const activeProfileId = activeProvider==='gemini_web'?(settings[webProfileKey]||''):isAuxTab ? (settings.aux_profile_id || profileId || '') : (profileId || '');
     const providerProfiles = (profiles || []).filter(p => (p.provider || 'proxy') === activeProvider);
     const selectedProfile = providerProfiles.find(p => p.id === activeProfileId) || null;
 
@@ -145,11 +150,13 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
         if (activeProvider === 'gemini') return settings.aux_gemini_model || settings.gemini_model || '';
         if (activeProvider === 'openrouter') return settings.aux_openrouter_model || settings.openrouter_model || '';
         if (activeProvider === 'proxy') return settings.proxy_tool_model || settings.proxy_model || '';
+        if(activeProvider==='gemini_web')return settings.gemini_web_tool_model||settings.gemini_web_model||'auto';
         return settings.aistudio_tool_model || settings.aistudio_model || '';
       }
       if (activeProvider === 'gemini') return settings.gemini_model || '';
       if (activeProvider === 'openrouter') return settings.openrouter_model || '';
       if (activeProvider === 'proxy') return settings.proxy_model || '';
+      if(activeProvider==='gemini_web')return settings.gemini_web_model||'auto';
       return settings.aistudio_model || '';
     };
 
@@ -158,16 +165,24 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
         if (activeProvider === 'gemini') updateSetting('aux_gemini_model', nextModel);
         else if (activeProvider === 'openrouter') updateSetting('aux_openrouter_model', nextModel);
         else if (activeProvider === 'proxy') updateSetting('proxy_tool_model', nextModel);
+        else if(activeProvider==='gemini_web')updateSetting('gemini_web_tool_model',nextModel);
         else updateSetting('aistudio_tool_model', nextModel);
       } else {
         if (activeProvider === 'gemini') updateSetting('gemini_model', nextModel);
         else if (activeProvider === 'openrouter') updateSetting('openrouter_model', nextModel);
         else if (activeProvider === 'proxy') updateSetting('proxy_model', nextModel);
+        else if(activeProvider==='gemini_web')updateSetting('gemini_web_model',nextModel);
         else updateSetting('aistudio_model', nextModel);
       }
     };
 
     const handleSelectSavedProfile = id => {
+      if(activeProvider==='gemini_web'){
+        updateSetting(webProfileKey,id);
+        const matched=(profiles||[]).find(p=>p.id===id&&p.provider==='gemini_web');
+        if(matched){handleModelChange(matched.chatModel||'auto');updateSetting(webThinkingKey,matched.thinkingLevel||'default');}
+        return;
+      }
       if (isAuxTab) updateSetting('aux_profile_id', id);
       if (!id) {
         if (!isAuxTab) setProfileId('');
@@ -205,7 +220,8 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
       geminiKeysText: activeProvider === 'gemini' ? geminiKeysText : undefined,
       openRouterKey: activeProvider === 'openrouter' ? openRouterKey : undefined,
       chatModel: getActiveModelValue(),
-      toolModel: settings.proxy_tool_model || getActiveModelValue(),
+      toolModel: activeProvider==='gemini_web'?getActiveModelValue():settings.proxy_tool_model || getActiveModelValue(),
+      thinkingLevel:activeProvider==='gemini_web'?(settings[webThinkingKey]||'default'):undefined,
       proxyForTools: activeProvider === 'proxy' && isAuxTab,
     });
 
@@ -221,8 +237,8 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
         const nextProfiles = [...(profiles || []), record];
         setProfiles(nextProfiles);
         saveProfiles(nextProfiles);
-        setProfileId(nextId);
-        if (isAuxTab) updateSetting('aux_profile_id', nextId);
+        if(activeProvider==='gemini_web')updateSetting(webProfileKey,nextId);
+        else {setProfileId(nextId);if(isAuxTab)updateSetting('aux_profile_id',nextId);}
         showToast(`Đã lưu cấu hình "${cleanName}".`, 'success');
       } else if (profileDialogMode === 'rename' && selectedProfile) {
         const nextProfiles = (profiles || []).map(p => (
@@ -243,6 +259,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
       saveProfiles(nextProfiles);
       if (profileId === selectedProfile.id) setProfileId('');
       if (settings.aux_profile_id === selectedProfile.id) updateSetting('aux_profile_id', '');
+      for(const key of ['gemini_web_profile_id','gemini_web_tool_profile_id'])if(settings[key]===selectedProfile.id)updateSetting(key,'');
       showToast(`Đã xóa cấu hình "${selectedProfile.name}".`, 'info');
     };
 
@@ -312,7 +329,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
         await loadProxyModels();
       } else if (activeProvider === 'aistudio') {
         await loadAiStudioModels();
-      }
+      }else if(activeProvider==='gemini_web'){await loadGeminiWebModels();}
     };
 
     const handleCheckOpenRouterKey = async () => {
@@ -340,7 +357,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
         ? openRouterLoading
         : activeProvider === 'proxy'
           ? proxyLoading
-          : aiStudioLoading;
+          : activeProvider==='gemini_web'?geminiWebLoading:aiStudioLoading;
 
     const activeModelValue = getActiveModelValue();
     const modelTestButton = dependencies.testModel ? jsxRuntime.jsx(ModelTestButton, {
@@ -476,6 +493,15 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
         });
       }
 
+      if(activeProvider==='gemini_web')return jsxRuntime.jsxs('div',{
+        className:'space-y-3 bg-slate-900/50 p-4 rounded-lg border border-slate-700',
+        children:[jsxRuntime.jsx('p',{className:'text-sm text-slate-300',children:'Sử dụng phiên đăng nhập Google tại gemini.google.com trên APK Android. Chat và Công việc dùng chung danh sách model, có thể chọn riêng mô hình ở hai tab.'}),
+          jsxRuntime.jsx('button',{type:'button',disabled:geminiWebVisibilityBusy,onClick:()=>changeGeminiWebVisibility(true,true),className:'w-full rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white',children:'Mở Google / Gemini Web để đăng nhập'}),
+          jsxRuntime.jsxs('label',{className:'flex items-center gap-3 rounded-lg border border-slate-600 bg-slate-900/60 p-3 cursor-pointer',children:[
+            jsxRuntime.jsx('input',{type:'checkbox',checked:geminiWebVisible,disabled:geminiWebVisibilityBusy,onChange:e=>changeGeminiWebVisibility(e.target.checked),className:'h-5 w-5 accent-indigo-500','aria-label':'Hiển thị trang web Gemini'}),
+            jsxRuntime.jsx('span',{className:'text-sm font-semibold text-slate-100',children:'Hiển thị trang web Gemini'})]}),
+          geminiWebStatus&&jsxRuntime.jsx('p',{role:'status',className:'text-xs text-sky-300',children:geminiWebStatus})]
+      });
       return jsxRuntime.jsxs('div', {
         className: 'space-y-3 bg-slate-900/50 p-4 rounded-lg border border-slate-700',
         children: [
@@ -552,6 +578,11 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
           provider: 'proxy',
           testButton: modelTestButton,
         });
+      }
+      if(activeProvider==='gemini_web'){
+        const options=[DEFAULT_GEMINI_WEB_MODEL,...(geminiWebModels||[])];
+        if(activeModelValue&&!options.some(m=>m.id===activeModelValue))options.push({id:activeModelValue,name:activeModelValue+' (đã lưu, cần xác nhận trên trang)'});
+        return jsxRuntime.jsx(SearchableSelect,{label:isAuxTab?'Model Công việc':'Model Trò chuyện',value:activeModelValue,onChange:e=>handleModelChange(e.target.value),options:options.map(m=>({value:m.id,label:m.name})),disabled:geminiWebLoading,testButton:modelTestButton});
       }
       const aiStudioOptions = (aiStudioModels?.length ? aiStudioModels : defaultGeminiModels || []).map(m => (
         typeof m === 'string' ? { id: m, name: m } : { id: m.id, name: m.name || m.id }
@@ -742,6 +773,8 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
                           className: 'w-full text-left px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-800 disabled:opacity-40',
                           children: pingLoading ? 'Đang kiểm tra kết nối...' : 'Kiểm tra kết nối (Ping)',
                         }),
+                        activeProvider==='gemini_web'&&jsxRuntime.jsx('button',{type:'button',role:'menuitem',disabled:geminiWebVisibilityBusy,onClick:()=>runMenuAction(()=>changeGeminiWebVisibility(!geminiWebVisible)),className:'w-full text-left px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-800',children:'Hiển thị trang Gemini Web: '+(geminiWebVisible?'BẬT':'TẮT')}),
+                        activeProvider==='gemini_web'&&jsxRuntime.jsx('button',{type:'button',role:'menuitem',disabled:geminiWebLoading,onClick:()=>runMenuAction(clearGeminiWebModels),className:'w-full text-left px-4 py-2.5 text-sm text-red-400 hover:bg-red-950/60',children:'Xóa danh sách model Gemini Web'}),
                         activeProvider === 'aistudio' && jsxRuntime.jsx('button', {
                           type: 'button',
                           role: 'menuitem',
@@ -785,7 +818,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
               hidden: true,
               onChange: handleImportProfiles,
             }),
-            !(isAuxTab && auxUseMain) && renderProviderInputs(),
+            (!(isAuxTab && auxUseMain)||activeProvider==='gemini_web') && renderProviderInputs(),
             jsxRuntime.jsxs('div', {
               className: 'space-y-3',
               children: [
@@ -799,6 +832,8 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
                     : 'Tải mô hình',
                 }),
                 renderModelSelector(),
+                activeProvider==='gemini_web'&&jsxRuntime.jsx(SearchableSelect,{label:isAuxTab?'Mức suy nghĩ Công việc':'Mức suy nghĩ Trò chuyện',value:settings[webThinkingKey]||'default',options:GEMINI_WEB_THINKING_LEVELS,onChange:e=>updateSetting(webThinkingKey,e.target.value)}),
+                activeProvider==='gemini_web'&&jsxRuntime.jsx('p',{className:'text-xs text-amber-200',children:'Mô hình và mức suy nghĩ phải được xác nhận trên trang Gemini. Nếu không khả dụng, yêu cầu sẽ báo lỗi, không tự đổi model.'}),
                 activeProvider === 'aistudio' && jsxRuntime.jsx(SearchableSelect, {
                   label: isAuxTab ? 'Mức suy nghĩ API phụ' : 'Mức suy nghĩ API chính',
                   value: settings[isAuxTab ? 'aistudio_tool_thinking' : 'aistudio_thinking'] || 'default',

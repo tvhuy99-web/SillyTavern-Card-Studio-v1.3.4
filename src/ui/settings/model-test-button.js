@@ -11,6 +11,8 @@ export function buildProbeTarget({ provider, model, useDefaultGeminiKey, geminiK
   } else if (provider === 'proxy') {
     target.proxy = { url: String(proxy?.url ?? '').trim(), password: String(proxy?.password ?? '').trim(), legacyMode: Boolean(proxy?.legacyMode), protocol: proxy?.protocol || 'openai' };
     if (!target.proxy.url) target.unavailable = 'Chưa cấu hình Proxy URL.';
+  } else if(provider==='gemini_web'){
+    target.unavailable='Mở trang Gemini Web để kiểm tra phiên đăng nhập.';
   } else if (provider === 'aistudio') {
     target.unavailable = 'AI Studio chưa hỗ trợ kiểm tra model độc lập an toàn. Hãy mở phiên AI Studio để kiểm tra.';
   }
@@ -109,7 +111,7 @@ export function createModelTestButton({ jsx }, { useState, useRef, useEffect }) 
         if (pending.current === controller) pending.current = null;
       }
     }
-    const disabled = status.kind === 'testing' || target.provider === 'aistudio';
-    return jsx('button', { type: 'button', className: 'sts-model-test-button', 'aria-live': 'polite', 'data-state': status.kind, disabled, title: target.provider === 'aistudio' ? target.unavailable : status.title, onClick: handleClick, children: status.text });
+    const disabled = status.kind === 'testing' || ['aistudio','gemini_web'].includes(target.provider);
+    return jsx('button', { type: 'button', className: 'sts-model-test-button', 'aria-live': 'polite', 'data-state': status.kind, disabled, title: ['aistudio','gemini_web'].includes(target.provider) ? target.unavailable : status.title, onClick: handleClick, children: status.text });
   };
 }

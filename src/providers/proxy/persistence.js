@@ -78,7 +78,8 @@ function normalizeMetadata(raw) {
   profile.protocol = profile.protocol === 'google_native' ? 'google_native' : 'openai';
   profile.chatModel = String(profile.chatModel || '');
   profile.toolModel = String(profile.toolModel || '');
-  if (!profile.id || !profile.url) return null;
+  if (!profile.id || (!profile.url && profile.provider!=='gemini_web')) return null;
+  if(profile.provider==='gemini_web'){profile.url='';profile.legacyMode=false;profile.proxyForTools=false;delete profile.geminiKeysText;delete profile.openRouterKey;}
   return profile;
 }
 function validateProfiles(input) {

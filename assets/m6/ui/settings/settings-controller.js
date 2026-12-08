@@ -1,5 +1,7 @@
 import { requireNativePromiseBridge, awaitNativeDeadline } from '../../../recovered/platform/android/native-bridge.js';
 import { awaitAbortable } from '../../../m4/core/async/cancellation.js';
+import { createGeminiWebCatalog, openGeminiWebSession, setGeminiWebVisibility, getGeminiWebVisibility } from '../../../m4/providers/gemini-web/text.js';
+import { acquireNativeListener, releaseNativeListener } from '../../../recovered/platform/android/native-bridge.js';
 import { safeProbeError } from './model-test-button.js';
 const AI_STUDIO_STATUS_KEY = 'sts_aistudio_model_last_status_v2';
 function readAiStudioStatus() {
@@ -31,6 +33,16 @@ export function useConnectionSettings({
     if (settingsRepository) settingsRepository.setRaw(key, String(value));
     else localStorage.setItem(key, String(value));
   };
+  const geminiWebCatalog=useRef(null);
+  if(!geminiWebCatalog.current)geminiWebCatalog.current=createGeminiWebCatalog(globalThis,{
+    storage:{getItem:readSettingRaw,setItem:writeSettingRaw,removeItem:key=>settingsRepository?settingsRepository.remove(key):localStorage.removeItem(key)}
+  });
+  const [geminiWebModels,setGeminiWebModels]=useState(()=>geminiWebCatalog.current.read());
+  const [geminiWebLoading,setGeminiWebLoading]=useState(false);
+  const [geminiWebStatus,setGeminiWebStatus]=useState(null);
+  const [geminiWebVisible,setGeminiWebVisible]=useState(false);
+  const [geminiWebVisibilityBusy,setGeminiWebVisibilityBusy]=useState(false);
+  const geminiWebTask=useRef(null),geminiWebVisibilityTask=useRef(null);
   const [settings, setSettings] = useState(readSettings());
   const [aiStudioModels, setAiStudioModels] = useState(() => createAiStudioCatalog().read());
   const [aiStudioLoading, setAiStudioLoading] = useState(false);
@@ -96,6 +108,46 @@ export function useConnectionSettings({
       window.removeEventListener?.('sillytavern:system-log', onLog);
     };
   }, []);
+
+  useEffect(()=>{
+    const controller=new AbortController();
+    let listener=null;
+    const plugin=globalThis.Capacitor?.Plugins?.GeminiWebText;
+    if(plugin?.addListener){
+      acquireNativeListener(plugin,'pageVisibilityChanged',event=>{
+        if(!controller.signal.aborted)setGeminiWebVisible(event?.visible===true);
+      },{signal:controller.signal}).then(handle=>{if(controller.signal.aborted)releaseNativeListener(handle);else listener=handle;}).catch(()=>{});
+    }
+    if(globalThis.Capacitor?.getPlatform?.()==='android'){
+      getGeminiWebVisibility().then(result=>{if(!controller.signal.aborted&&!geminiWebVisibilityTask.current)setGeminiWebVisible(result?.visible===true);}).catch(()=>{});
+    }
+    return()=>{controller.abort();if(listener)releaseNativeListener(listener);geminiWebTask.current=null;geminiWebVisibilityTask.current=null;};
+  },[]);
+  async function loadGeminiWebModels(){
+    if(geminiWebTask.current)return;
+    const request={};geminiWebTask.current=request;
+    setGeminiWebLoading(true);setGeminiWebStatus('Đang đọc menu mô hình trực tiếp từ Gemini Web...');
+    try{
+      const {models}=await geminiWebCatalog.current.load();
+      if(geminiWebTask.current!==request)return;
+      setGeminiWebModels(models);setGeminiWebStatus('Đã tải '+models.length+' mô hình từ trang Gemini.');
+      showToast('Đã tải '+models.length+' mô hình Gemini Web.','success');
+    }catch(error){if(geminiWebTask.current===request){const message=safeProbeError(error,{});setGeminiWebStatus(message);showToast('Gemini Web: '+message,'error');}}
+    finally{if(geminiWebTask.current===request){geminiWebTask.current=null;setGeminiWebLoading(false);}}
+  }
+  function clearGeminiWebModels(){
+    if(geminiWebTask.current)return;
+    geminiWebCatalog.current.clear();setGeminiWebModels([]);setGeminiWebStatus(null);
+  }
+  async function changeGeminiWebVisibility(visible,open=false){
+    if(geminiWebVisibilityTask.current)return;
+    const request={};geminiWebVisibilityTask.current=request;setGeminiWebVisibilityBusy(true);
+    try{
+      if(open)await openGeminiWebSession();else await setGeminiWebVisibility(visible);
+      if(geminiWebVisibilityTask.current===request)setGeminiWebVisible(!!visible);
+    }catch(error){if(geminiWebVisibilityTask.current===request)showToast('Gemini Web: '+safeProbeError(error,{}),'error');}
+    finally{if(geminiWebVisibilityTask.current===request){geminiWebVisibilityTask.current=null;setGeminiWebVisibilityBusy(false);}}
+  }
 
   async function loadAiStudioModels() {
     if (aiStudioRequest.current) return;
@@ -204,6 +256,7 @@ export function useConnectionSettings({
     if (field === 'proxy_protocol' && value !== settings.proxy_protocol) setProxyPassword('');
     setSettings(previous => ({ ...previous, [field]: value }));
 
+    if (/^gemini_web_(model|tool_model|thinking|tool_thinking)$/.test(field)) saveSettings({...readSettings(),[field]:value});
     if (/^aistudio_(model|tool_model|thinking|tool_thinking)$/.test(field)) {
       saveSettings({ ...readSettings(), [field]: value });
       window.__STS_AI_STUDIO_LOGS__?.record?.('SETTING_SAVED', {
@@ -358,5 +411,6 @@ export function useConnectionSettings({
     setAiStudioLoading, rememberProxySecrets, setRememberProxySecrets, loadProxyModels, applySettings,
     clearProxyCatalog: () => { catalog.clearProxyTarget(profileDraft()); invalidateProxyCatalog(); },
     invalidateProxyCatalog, pingProxy, loadAiStudioModels, clearAiStudioModels, aiStudioStatus, aiStudioVisible, aiStudioVisibilityBusy, changeAiStudioVisibility,
+    geminiWebModels,geminiWebLoading,geminiWebStatus,geminiWebVisible,geminiWebVisibilityBusy,loadGeminiWebModels,clearGeminiWebModels,changeGeminiWebVisibility,
   };
 }
