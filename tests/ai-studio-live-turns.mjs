@@ -50,7 +50,7 @@ assert.match(screen, /updateSetting\('source', nextProvider\)/);
 for (const note of ['Dùng phiên Google / AI Studio trong WebView Android (thử nghiệm)', 'Hãy chọn mô hình trực tiếp trên trang AI Studio', 'Mặc định tắt. Bật khi cần đăng nhập, chọn mô hình hoặc kiểm tra lỗi']) assert.ok(!sections.includes(note));
 
 assert.match(native,/event\.put\("replace",\s*true\)/);
-assert.match(service,/connectionSource === 'aistudio'/);
+assert.match(service,/\['aistudio',\s*'gemini_web'\]\.includes\(connectionSource\)/);
 assert.match(service,/chunk\.replaceText === true/);
 
 const handlers = new Map();
