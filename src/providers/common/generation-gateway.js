@@ -45,7 +45,8 @@ export function createGenerationGateway(deps) {
     const settings = deps.getConnectionSettings();
     const { entry, model } = registry.resolve(settings, options.source, options.model);
     const thinkingLevel=entry.id==='gemini_web'?(options.thinkingLevel||settings.gemini_web_thinking||'default'):options.thinkingLevel;
-    return { entry, args: { ...options, model, thinkingLevel, preset: options.preset ?? {} } };
+    const webMode=entry.id==='gemini_web'?(options.webMode??settings.gemini_web_mode??'chat'):options.webMode;
+    return { entry, args: { ...options, model, thinkingLevel, webMode, preset: options.preset ?? {} } };
   }
   async function generateOnce(options) {
     const { entry, args } = resolve(options);

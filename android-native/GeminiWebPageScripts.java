@@ -90,7 +90,7 @@ final class GeminiWebPageScripts {
           };
           let picker=null;
           const proof={};
-          const fingerprint=kind=>JSON.stringify(selectorInfo(switcher(kind))||{});
+          const fingerprint=kind=>{const info=selectorInfo(switcher(kind));return JSON.stringify(info?[info.tag,info.testId,info.label,info.aria]:[]);};
           const verified=(kind,key)=>key==='auto'||key==='default'||activeKey(kind)===key||(kind==='model'&&aliases(switcher(kind)).includes(key))||(proof[kind]?.key===key&&proof[kind]?.mode===currentMode()&&proof[kind]?.fingerprint===fingerprint(kind));
           const menuNodes=()=>{
             const panels=all("gem-menu,.cdk-overlay-pane,.mat-mdc-menu-panel,[role='menu'],[role='listbox']").filter(visible);

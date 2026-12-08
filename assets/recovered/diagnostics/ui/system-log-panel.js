@@ -66,6 +66,8 @@ export function createSystemLogPanel(getDependencies) {
         matches = matches.filter(log => "card-runtime" === log.source);
       } else if ("diagnostic" === activeFilter) {
         matches = matches.filter(log => "diagnostic" === log.source);
+      } else if ("gemini-web" === activeFilter) {
+        matches = matches.filter(log => "gemini-web" === log.source);
       } else if ("aistudio" === activeFilter) {
         matches = matches.filter(log => "aistudio" === log.source);
       } else if ("regex" === activeFilter) {
@@ -117,6 +119,9 @@ export function createSystemLogPanel(getDependencies) {
             id: "diagnostic",
             label: "Chẩn đoán"
           }, {
+            id: "gemini-web",
+            label: "Gemini Web"
+          }, {
             id: "aistudio",
             label: "AI Studio"
           }, {
@@ -162,7 +167,7 @@ export function createSystemLogPanel(getDependencies) {
               children: "Sao chép log"
             }), (0, jsxRuntime.jsx)("button", {
               onClick: () => {
-                let liveReports = logs.filter(log => "diagnostic" === log.source || "aistudio" === log.source).map(log => log.message.trim()).filter(Boolean);
+                let liveReports = logs.filter(log => "diagnostic" === log.source || "aistudio" === log.source || "gemini-web" === log.source).map(log => log.message.trim()).filter(Boolean);
                 let storedReports = (() => {
                   if (typeof window > "u") return [];
                   try {

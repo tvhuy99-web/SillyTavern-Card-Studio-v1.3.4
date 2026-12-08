@@ -2,6 +2,7 @@ export const CONNECTION_DEFAULTS = Object.freeze({
   source: 'gemini', aistudio_model: 'default', aistudio_tool_model: 'default',
   aistudio_thinking: 'default', aistudio_tool_thinking: 'default',
   gemini_web_model: 'auto', gemini_web_tool_model: 'auto', gemini_web_thinking: 'default', gemini_web_tool_thinking: 'default',
+  gemini_web_mode: 'chat', gemini_web_tool_mode: 'chat',
   gemini_model: 'gemini-3-flash-preview', openrouter_model: '',
   proxy_model: 'gemini-3.1-pro-preview', proxy_tool_model: 'gemini-3-flash-preview',
   proxy_protocol: 'openai', proxy_profile_id: '', directFetchBypass: true,
@@ -142,12 +143,12 @@ export const BUILTIN_PROVIDER_CONTRACTS = Object.freeze({
 });
 
 // Keep legacy provider routing unchanged unless Gemini Web participates in
-// the main/auxiliary configuration. Both Gemini Web roles share one catalog.
+// the main/auxiliary configuration. The website's Chat/Task mode is independent of these API roles.
 export function resolveGeminiWebToolRoute(settings={}) {
   const auxiliary=settings.aux_use_main===false&&settings.aux_source ? settings.aux_source : settings.source;
   if(settings.source!=='gemini_web'&&auxiliary!=='gemini_web')return null;
   switch(auxiliary){
-    case 'gemini_web':return {source:auxiliary,model:settings.gemini_web_tool_model||settings.gemini_web_model||'auto',thinkingLevel:settings.gemini_web_tool_thinking||'default'};
+    case 'gemini_web':return {source:auxiliary,model:settings.gemini_web_tool_model||settings.gemini_web_model||'auto',thinkingLevel:settings.gemini_web_tool_thinking||'default',webMode:settings.gemini_web_tool_mode==='task'?'task':'chat'};
     case 'aistudio':return {source:auxiliary,model:settings.aistudio_tool_model||settings.aistudio_model||'default',thinkingLevel:settings.aistudio_tool_thinking||'default'};
     case 'proxy':return {source:auxiliary,model:settings.proxy_tool_model||settings.proxy_model};
     case 'openrouter':return {source:auxiliary,model:settings.aux_openrouter_model||settings.openrouter_model};

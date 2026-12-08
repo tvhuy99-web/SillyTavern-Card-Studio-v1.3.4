@@ -1,7 +1,32 @@
 import { getNativePromiseBridge, awaitNativeDeadline, acquireNativeListener, releaseNativeListener } from '../../../recovered/platform/android/native-bridge.js';
 
 const PLUGIN='GeminiWebText';
-const CACHE='sts_gemini_web_model_list';
+const CACHE='sts_gemini_web_model_list_v2';
+export const GEMINI_WEB_MODES=Object.freeze([{value:'chat',label:'Trò chuyện (Gemini Web)'},{value:'task',label:'Công việc / Nhiệm vụ (Gemini Web)'}]);
+export const normalizeGeminiWebMode=mode=>mode==='task'?'task':'chat';
+const modeLabel=mode=>mode==='task'?'Công việc':'Trò chuyện';
+export function getGeminiWebDiagnostics(host=globalThis,requestId=''){
+  return awaitNativeDeadline(()=>native(host)('getDiagnostics',{requestId}),{timeoutMs:5000});
+}
+export function clearGeminiWebDiagnostics(host=globalThis){
+  return awaitNativeDeadline(()=>native(host)('clearDiagnostics'),{timeoutMs:5000});
+}
+export function formatGeminiWebDiagnostics(result){
+  const rows=Array.isArray(result?.entries)?result.entries:[];
+  return rows.map(row=>JSON.stringify(row)).join('\n');
+}
+async function reportGeminiWebDiagnostics(host,requestId){
+  // Read the bounded native journal once per operation; do not duplicate
+  // text-progress events or include the prompt/answer in diagnostic reports.
+  if(!host.window?.dispatchEvent||typeof host.CustomEvent!=='function')return;
+  try{
+    const result=await getGeminiWebDiagnostics(host,requestId);
+    for(const row of result?.entries||[]){
+      const message='[Gemini Web]['+row.stage+']['+row.requestId+'] '+JSON.stringify(row);
+      host.window.dispatchEvent(new host.CustomEvent('sillytavern:system-log',{detail:{source:'gemini-web',level:row.stage==='FAILED'?'error':'state',message}}));
+    }
+  }catch{}
+}
 export const DEFAULT_GEMINI_WEB_MODEL=Object.freeze({id:'auto',name:'Theo mô hình hiện tại của trang Gemini'});
 export const GEMINI_WEB_THINKING_LEVELS=Object.freeze([
   {value:'default',label:'Theo trang Gemini'},{value:'low',label:'Thấp'},{value:'medium',label:'Trung bình'},
@@ -37,32 +62,39 @@ export function normalizeGeminiWebCatalog(payload) {
   return [...map.values()];
 }
 const catalogState=new WeakMap();
-export function createGeminiWebCatalog(host=globalThis,{storage=host.localStorage,timeoutMs=50000}={}) {
+export function createGeminiWebCatalog(host=globalThis,{storage=host.localStorage,timeoutMs=130000}={}) {
   if(!catalogState.has(host))catalogState.set(host,{pending:null,revision:0});
   const state=catalogState.get(host);
   return Object.freeze({
-    read(){try{return normalizeGeminiWebCatalog({models:JSON.parse(storage?.getItem(CACHE)||'[]')});}catch{return [];}},
-    clear(){state.revision++;storage?.removeItem(CACHE);},
-    load(){
-      if(state.pending)return state.pending;
-      const revision=state.revision;
+    read(mode='chat'){try{return normalizeGeminiWebCatalog({models:JSON.parse(storage?.getItem(CACHE+'_'+normalizeGeminiWebMode(mode))||'[]')});}catch{return [];}},
+    clear(mode){state.revision++;for(const key of mode?[normalizeGeminiWebMode(mode)]:['chat','task'])storage?.removeItem(CACHE+'_'+key);},
+    load(mode='chat'){
+      mode=normalizeGeminiWebMode(mode);
+      if(state.pending){
+        if(state.pending.mode===mode)return state.pending.promise;
+        return Promise.reject(Error('Đang tải danh sách của chế độ web khác.'));
+      }
+      const revision=state.revision,requestId=makeId();
       const pending=(async()=>{
-        const response=await awaitNativeDeadline(()=>native(host)('listModels'),{timeoutMs,message:'GEMINI_WEB_MODEL_TIMEOUT: Không đọc được menu model.'});
-        const models=normalizeGeminiWebCatalog(response);
-        if(!models.length)throw Error('Gemini Web không tìm thấy model khả dụng. Hãy mở trang và đăng nhập trước.');
-        if(state.revision!==revision)throw Error('Danh sách Gemini Web đã bị xóa trong lúc tải.');
-        storage?.setItem(CACHE,JSON.stringify(models));
-        return {models,response};
+        try{
+          const response=await awaitNativeDeadline(()=>native(host)('listModels',{webMode:mode,requestId}),{timeoutMs,message:'GEMINI_WEB_MODEL_TIMEOUT: Không đọc được menu model.'});
+          if(response?.webMode!==mode||response?.temporary!==true)throw Error('Gemini Web chưa xác nhận chế độ '+modeLabel(mode)+' và cuộc trò chuyện tạm thời. Cần APK mới.');
+          const models=normalizeGeminiWebCatalog(response);
+          if(!models.length)throw Error('Gemini Web không tìm thấy model khả dụng ở chế độ '+modeLabel(mode)+'. Xem nhật ký.');
+          if(state.revision!==revision)throw Error('Danh sách Gemini Web đã bị xóa trong lúc tải.');
+          storage?.setItem(CACHE+'_'+mode,JSON.stringify(models));
+          return {models,response,mode};
+        }finally{await reportGeminiWebDiagnostics(host,requestId);}
       })();
-      state.pending=pending;
-      const release=()=>{if(state.pending===pending)state.pending=null;};pending.then(release,release);
+      const entry={mode,promise:pending};state.pending=entry;
+      const release=()=>{if(state.pending===entry)state.pending=null;};pending.then(release,release);
       return pending;
     },
   });
 }
 function makeId(){return 'gemini-web-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2);}
 export function createGeminiWebTextProvider({host=globalThis,requestTimeoutMs=810000,listenerTimeoutMs=10000,cleanupTimeoutMs=2000}={}) {
-  async function run({prompt,model='auto',thinkingLevel='default',signal,requestId}) {
+  async function run({prompt,model='auto',thinkingLevel='default',webMode='chat',signal,requestId}) {
     if(signal?.aborted)throw new DOMException('Stopped','AbortError');
     const call=native(host);
     let submitted=false,cancelled=false;
@@ -74,14 +106,14 @@ export function createGeminiWebTextProvider({host=globalThis,requestTimeoutMs=81
     try{
       const result=await awaitNativeDeadline(()=>{
         submitted=true;
-        return call('generate',{requestId,prompt:String(prompt??''),model:model||'auto',thinkingLevel:thinkingLevel||'default'});
+        return call('generate',{requestId,prompt:String(prompt??''),model:model||'auto',thinkingLevel:thinkingLevel||'default',webMode:normalizeGeminiWebMode(webMode)});
       },{signal,timeoutMs:requestTimeoutMs,message:'GEMINI_WEB_NATIVE_TIMEOUT: Android không trả kết quả.'});
       if(signal?.aborted)throw new DOMException('Stopped','AbortError');
       const text=String(result?.text??'');
       if(!text.trim())throw Error('Gemini Web trả về nội dung trống.');
       return text;
     }catch(error){if(error?.code==='NATIVE_BRIDGE_TIMEOUT')cancel();throw error;}
-    finally{signal?.removeEventListener('abort',cancel);}
+    finally{signal?.removeEventListener('abort',cancel);await reportGeminiWebDiagnostics(host,requestId);}
   }
   async function generate(options){return {response:{text:await run({...options,requestId:makeId()})}};}
   async function* stream(options){

@@ -136,7 +136,7 @@ export function createQuickConnectionDialog(getDependencies) {
 
     if (!isOpen) return null;
 
-    const modelOptions = connectionSettings.source==='gemini_web'?[DEFAULT_GEMINI_WEB_MODEL,...createGeminiWebCatalog().read(),...(connectionSettings.gemini_web_model&&connectionSettings.gemini_web_model!=='auto'?[{id:connectionSettings.gemini_web_model,name:connectionSettings.gemini_web_model}]:[])].filter((m,i,a)=>a.findIndex(other=>other.id===m.id)===i):connectionSettings.source === 'gemini'
+    const modelOptions = connectionSettings.source==='gemini_web'?[DEFAULT_GEMINI_WEB_MODEL,...createGeminiWebCatalog().read(connectionSettings.gemini_web_mode),...(connectionSettings.gemini_web_model&&connectionSettings.gemini_web_model!=='auto'?[{id:connectionSettings.gemini_web_model,name:connectionSettings.gemini_web_model}]:[])].filter((m,i,a)=>a.findIndex(other=>other.id===m.id)===i):connectionSettings.source === 'gemini'
       ? geminiModels
       : (connectionSettings.source === 'openrouter'
           ? openRouterModels.map(model => ({
