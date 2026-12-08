@@ -99,6 +99,7 @@ function splitProfiles(input) {
     const metadata = normalizeMetadata(raw);
     if (!metadata) return;
     const key = profileKey(metadata, index);
+    if(metadata.provider==='gemini_web'){profiles.push(metadata);presentSecretFields[key]=true;return;}
     const secret = {};
     let hasSecretField = false;
     let hasNonEmptySecret = false;
@@ -129,7 +130,7 @@ function mergeSecretMaps(base, extra) {
   return result;
 }
 function pruneSecretMap(secretMap, profiles) {
-  const allowed = new Set((profiles || []).map((profile, index) => profileKey(profile, index)));
+  const allowed = new Set((profiles || []).filter(profile=>profile.provider!=='gemini_web').map((profile, index) => profileKey(profile, index)));
   return Object.fromEntries(Object.entries(secretMap || {}).filter(([id]) => allowed.has(String(id))));
 }
 
@@ -152,7 +153,7 @@ export function createProxyPersistence(options = {}) {
     const secrets = mergeSecretMaps(persistent, perSession);
     return profiles.map((profile, index) => {
       const key = profileKey(profile, index);
-      const merged = Object.hasOwn(secrets, key) ? { ...profile, ...secrets[key] } : { ...profile };
+      const merged = profile.provider!=='gemini_web' && Object.hasOwn(secrets, key) ? { ...profile, ...secrets[key] } : { ...profile };
       if (!Object.prototype.hasOwnProperty.call(merged, 'password')) merged.password = '';
       return merged;
     });

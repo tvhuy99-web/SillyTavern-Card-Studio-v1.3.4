@@ -31,6 +31,7 @@ public class GeminiWebTextPlugin extends Plugin {
     private AiStudioPanel panel;
     private boolean visible, loaded, destroyed;
     private Job active;
+    private final NativeRequestLedger cancelled = new NativeRequestLedger();
 
     private static final class Job {
         final PluginCall call;
@@ -98,6 +99,7 @@ public class GeminiWebTextPlugin extends Plugin {
         panel=new AiStudioPanel(getActivity(),view,()->presentation(false),"Ẩn Gemini Web");
         if(!panel.attach())throw new IllegalStateException("No content root");
         presentation(visible);
+        view.onResume();view.resumeTimers();
         view.loadUrl(GeminiWebOrigin.HOME);
     }
 
@@ -126,7 +128,7 @@ public class GeminiWebTextPlugin extends Plugin {
         if(active!=j)return;
         clear(j);
         if(view!=null){
-            if(j.submitted)evaluate("cancel("+quote(j.id)+")",ignored->{});
+            if(!j.catalog)evaluate("cancel("+quote(j.id)+")",ignored->{});
             evaluate("close()",ignored->{});
         }
         j.call.reject(error);
@@ -143,13 +145,15 @@ public class GeminiWebTextPlugin extends Plugin {
     private void begin(PluginCall call,boolean catalog){
         if(active!=null){call.reject("GEMINI_WEB_BUSY: Một yêu cầu Gemini Web khác đang chạy.");return;}
         Job j=new Job(call,catalog);
-        if(!catalog&&(j.id.isBlank()||j.prompt.isBlank()||j.prompt.length()>2_000_000||
+        if(!catalog&&(!NativeRequestLedger.valid(j.id)||j.prompt.isBlank()||j.prompt.length()>2_000_000||
             !j.model.matches("auto|default|gemini-[a-z0-9._-]{1,120}")||
             !j.thinking.matches("default|low|medium|high|standard|extended"))){call.reject("GEMINI_WEB_INVALID_REQUEST");return;}
+        if(!catalog&&cancelled.isCancelled(j.id)){call.reject("GEMINI_WEB_CANCELLED");return;}
         active=j; j.watchdog=()->fail(j,"GEMINI_WEB_TIMEOUT: Hết thời gian chờ Gemini Web.");
         handler.postDelayed(j.watchdog,catalog?45_000L:GENERATION_MS+PAGE_MS+3*PICKER_MS);
+        boolean existed=view!=null;
         ensureView();
-        if(!catalog){
+        if(!catalog&&existed){
             // A full Card Studio prompt must not inherit another web conversation.
             loaded=false;view.loadUrl(GeminiWebOrigin.HOME);
         }
@@ -248,6 +252,7 @@ public class GeminiWebTextPlugin extends Plugin {
     }
     @PluginMethod public void cancel(PluginCall call){ui(call,()->{
         String id=call.getString("requestId","");
+        cancelled.cancel(id);
         if(active!=null&&!id.isBlank()&&id.equals(active.id))fail(active,"GEMINI_WEB_CANCELLED");
         call.resolve();
     });}

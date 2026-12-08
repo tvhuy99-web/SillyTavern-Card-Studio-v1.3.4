@@ -30,7 +30,7 @@ with TemporaryDirectory() as temporary:
     assert len(list(target.glob('*.java')))==len(java)
     for source in java: assert (target/source.name).read_bytes()==source.read_bytes()
     activity = (target/'MainActivity.java').read_text()
-    plugins = ['AiStudioTextPlugin', 'WorldInfoEmbeddingNativePlugin', 'EmbeddingGemma2LiteRTPlugin', 'AndroidExportFilePlugin']
+    plugins = ['AiStudioTextPlugin', 'GeminiWebTextPlugin', 'WorldInfoEmbeddingNativePlugin', 'EmbeddingGemma2LiteRTPlugin', 'AndroidExportFilePlugin']
     assert activity.count('registerPlugin(') == len(plugins)
     for plugin in plugins: assert 'registerPlugin('+plugin+'.class)' in activity
     assert activity.index('registerPlugin(') < activity.index('super.onCreate(')

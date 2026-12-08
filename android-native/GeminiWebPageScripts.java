@@ -24,7 +24,7 @@ final class GeminiWebPageScripts {
           };
           const enabled=el=>visible(el)&&!el.closest("[disabled],[aria-disabled='true']")&&!el.querySelector("[data-mat-icon-name='lock'],mat-icon[fonticon='lock']")&&!all("mat-icon,.google-symbols",el).some(n=>fold(text(n))==="lock")&&!/^(upgrade|nang cap)\\b/.test(fold(label(el)));
           const editor=()=>first(["rich-textarea .ql-editor[contenteditable='true']",".ql-editor[contenteditable='true']","[contenteditable='true'][role='textbox']","textarea"]);
-          const stop=()=>first(["button[data-test-id='stop-button']","button.send-button.stop","button[aria-label*='Stop']","button[aria-label*='Dừng']"]);
+          const stop=()=>first(["button[data-test-id='stop-button']","button.send-button.stop","button[aria-label*='Stop']","button[aria-label*='stop']","button[aria-label*='Dừng']","button[aria-label*='dừng']"]);
           const responses=()=>{
             for(const selector of ["model-response","[data-message-author-role='model']",".model-response-text"]){
               const items=all(selector).filter(visible);if(items.length)return items;
@@ -85,7 +85,7 @@ final class GeminiWebPageScripts {
               }
               return items(kind).map(el=>({id:keyOf(el,kind),name:label(el).slice(0,120),selected:selected(el)}));
             },
-            verify(kind,key){return {ok:activeKey(kind)===key||items(kind).some(el=>keyOf(el,kind)===key&&selected(el)),active:activeKey(kind)};},
+            verify(kind,key){return {ok:activeKey(kind)===key||(picker?.kind===kind&&items(kind).some(el=>keyOf(el,kind)===key&&selected(el))),active:activeKey(kind)};},
             choose(kind,key){
               if(busy()||picker?.kind!==kind)return {ok:false};
               const found=items(kind).filter(el=>keyOf(el,kind)===key);
@@ -124,9 +124,10 @@ final class GeminiWebPageScripts {
                 all("button,mat-icon,svg,.response-footer,source-footnote,.thoughts-container,model-thoughts,[data-test-id='thoughts'],.code-block-header",copy).forEach(el=>el.remove());
                 rendered=text(copy);
               }
-              const actions=!!last&&all("button[data-test-id*='copy'],button[aria-label*='Copy'],button[aria-label*='Sao chép'],button[data-test-id='thumb-up-button'],button[aria-label*='Good response']",last).some(visible);
+              const actions=!!last&&all("button[data-test-id*='copy'],button[aria-label*='Copy'],button[aria-label*='Sao chép'],button[data-test-id='thumb-up-button'],button[aria-label*='Good response'],button[aria-label*='Câu trả lời hay']",last).some(visible);
               const networkComplete=s.networkDone&&!!s.raw;
-              return {id,text:networkComplete?s.raw:s.raw||rendered,busy:generating,done:networkComplete||!!(rendered&&s.sawBusy&&actions&&!generating),error:s.error,cancelled:s.cancelled};
+              const domComplete=!!(rendered&&s.sawBusy&&actions&&!generating);
+              return {id,text:networkComplete?s.raw:domComplete?rendered:s.raw||rendered,busy:generating,done:networkComplete||domComplete,error:s.error,cancelled:s.cancelled};
             },
             complete(id){if(api.state?.id===id)api.state.complete=true;},
             cancel(id){const s=api.state;if(s?.id!==id)return false;s.cancelled=true;stop()?.click();return true;}
@@ -152,7 +153,7 @@ final class GeminiWebPageScripts {
               }catch{}
             }return answer;
           };
-          const update=(s,raw)=>{if(s&&!s.cancelled&&!s.complete){const answer=parse(raw);if(answer)s.raw=answer;}};
+          const update=(s,raw)=>{if(s&&!s.cancelled&&!s.complete){const answer=parse(raw);if(answer){s.raw=answer;return true;}}return false;};
           const xhrOpen=XMLHttpRequest.prototype.open,xhrSend=XMLHttpRequest.prototype.send;
           const urls=new WeakMap();
           XMLHttpRequest.prototype.open=function(method,url){urls.set(this,url);return xhrOpen.apply(this,arguments);};
@@ -160,7 +161,7 @@ final class GeminiWebPageScripts {
             const xhr=this,s=claim(urls.get(xhr));
             if(s){
               xhr.addEventListener("progress",()=>{try{update(s,xhr.responseText);}catch{}});
-              xhr.addEventListener("load",()=>{if(s.cancelled||s.complete)return;if(xhr.status>=200&&xhr.status<300){try{update(s,xhr.responseText);s.networkDone=true;}catch{}}else s.error="HTTP "+xhr.status;});
+              xhr.addEventListener("load",()=>{if(s.cancelled||s.complete)return;if(xhr.status>=200&&xhr.status<300){try{s.networkDone=update(s,xhr.responseText);}catch{}}else s.error="HTTP "+xhr.status;});
               for(const event of ["error","abort","timeout"])xhr.addEventListener(event,()=>{if(!s.cancelled&&!s.complete)s.error=event.toUpperCase();});
             }
             return xhrSend.apply(this,arguments);
@@ -171,7 +172,7 @@ final class GeminiWebPageScripts {
               const s=claim(typeof input==="string"||input instanceof URL?input:input?.url),result=original.apply(this,arguments);
               if(s)result.then(response=>{
                 if(!response.ok){s.error="HTTP "+response.status;return;}
-                return response.clone().text().then(raw=>{update(s,raw);s.networkDone=true;});
+                return response.clone().text().then(raw=>{s.networkDone=update(s,raw);});
               }).catch(()=>{if(!s.cancelled&&!s.complete)s.error="FETCH_ERROR";});
               return result;
             };

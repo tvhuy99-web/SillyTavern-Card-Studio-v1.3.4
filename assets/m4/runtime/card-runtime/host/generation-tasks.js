@@ -63,8 +63,9 @@ export function createRuntimeGenerationService({ tasks, buildPrompt, resolvePres
       if (options.should_stream ?? options.stream ?? options.streaming) {
         for await (const chunk of iterateAbortable(stream(request), signal)) {
           assertCurrent();
-          const delta = String(chunk.text || '');
-          text += delta;
+          const value = String(chunk.text || '');
+          const delta = chunk.replaceText === true && value.startsWith(text) ? value.slice(text.length) : value;
+          text = chunk.replaceText === true ? value : text + value;
           emit(source, 'js_stream_token_received_incrementally', [delta, id]);
           emit(source, 'js_stream_token_received_fully', [text, id]);
           emit(source, 'stream_token_received', [text]);

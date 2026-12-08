@@ -11,7 +11,7 @@ function run(command, args) {
   if (result.status !== 0) throw new Error(`${command} failed: ${result.error || result.signal || result.status}`);
 }
 try {
-  const helpers = ['NativeSerialWorker','NativeExportSession','NativeGenerationLease','NativeModelFiles','NativeOnnxModelSet','NativeExportJournal','NativeRequestLedger','AiStudioOrigin','AiStudioCompletionPolicy','AiStudioPageScripts'];
+  const helpers = ['NativeSerialWorker','NativeExportSession','NativeGenerationLease','NativeModelFiles','NativeOnnxModelSet','NativeExportJournal','NativeRequestLedger','AiStudioOrigin','AiStudioCompletionPolicy','AiStudioPageScripts','GeminiWebOrigin','GeminiWebCompletionGate','GeminiWebPageScripts'];
   run('javac', ['--release','21','-d',temp,...helpers.map(name=>`android-native/${name}.java`),'tests/native/NativeArchitectureTest.java']);
   run('java',['-cp',temp,'com.tvhuy99.cardstudio.NativeArchitectureTest',join(root,'android-native'),temp]);
   for (const name of ['install','thinking-open','thinking-select','thinking-verify']) {
@@ -19,5 +19,6 @@ try {
     new vm.Script(code);
     new vm.Script(`(location.origin === 'https://aistudio.google.com' ? (${code}) : null)`);
   }
-  console.log('JVM-compiled WebView expressions (including origin guard): 4/4 syntax PASS');
+  new vm.Script(await readFile(join(temp,'gemini-web-install.js'),'utf8'));
+  console.log('JVM-compiled WebView expressions (including origin guard): 5/5 syntax PASS');
 } finally { await rm(temp,{recursive:true,force:true}); }

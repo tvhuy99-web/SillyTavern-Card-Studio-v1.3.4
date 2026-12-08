@@ -179,10 +179,23 @@ public final class NativeArchitectureTest {
             System.out.println("Java syntax parsed: " + count + " files (not Android type-checking)");
         }
     }
+    static void geminiWeb() {
+        check(GeminiWebOrigin.isGemini("https://gemini.google.com/app"),"Gemini origin");
+        check(!GeminiWebOrigin.isGemini("https://gemini.google.com.evil.test/app"),"Reject spoofed Gemini host");
+        check(!GeminiWebOrigin.isGemini("https://accounts.google.com/"),"Login is not a prompt origin");
+        check(!GeminiWebOrigin.isGemini("http://gemini.google.com/app"),"HTTPS required");
+        GeminiWebCompletionGate gate=new GeminiWebCompletionGate();
+        for(int i=0;i<10;i++)check(!gate.accept("partial",false,false),"A stalled partial reply must not finish");
+        for(int i=0;i<3;i++)check(!gate.accept("done",false,true),"Wait for stable terminal evidence");
+        check(!gate.accept("done",true,true),"Busy resets completion");
+        for(int i=0;i<3;i++)check(!gate.accept("done",false,true),"Require four samples again");
+        check(gate.accept("done",false,true),"Confirmed terminal answer");
+    }
     public static void main(String[] args) throws Exception {
         Path source = Path.of(args[0]), temp = Path.of(args[1]);
-        worker(); workerRecreation(); exports(); generation(); modelFiles(temp); modelSets(temp); exportJournal(temp); requestLedger(); parseAll(source);
+        worker(); workerRecreation(); exports(); generation(); modelFiles(temp); modelSets(temp); exportJournal(temp); requestLedger(); geminiWeb(); parseAll(source);
 
+        Files.writeString(temp.resolve("gemini-web-install.js"), GeminiWebPageScripts.INSTALL);
         Files.writeString(temp.resolve("install.js"), AiStudioPageScripts.INSTALL_JS);
         Files.writeString(temp.resolve("thinking-open.js"), AiStudioPageScripts.THINKING_OPEN_JS);
         Files.writeString(temp.resolve("thinking-select.js"), AiStudioPageScripts.THINKING_SELECT_JS.replace("__STS_LEVEL__", "\"high\""));

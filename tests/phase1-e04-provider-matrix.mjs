@@ -35,7 +35,7 @@ const expectedCapabilityKeys = [
 
 assert.deepEqual(Object.keys(DEFAULT_PROVIDER_CAPABILITIES), expectedCapabilityKeys);
 
-for (const id of ['gemini', 'openrouter', 'proxy', 'aistudio']) {
+for (const id of ['gemini', 'openrouter', 'proxy', 'aistudio', 'gemini_web']) {
   const contract = BUILTIN_PROVIDER_CONTRACTS[id];
   assert.ok(contract, `Missing built-in contract for ${id}`);
   for (const key of expectedCapabilityKeys) {
@@ -81,6 +81,9 @@ assert.equal(BUILTIN_PROVIDER_CONTRACTS.proxy.validateConfig({ url: 'https://pro
 assert.equal(BUILTIN_PROVIDER_CONTRACTS.proxy.validateConfig({ url: 'https://proxy.test', protocol: 'invalid' }).valid, false);
 assert.equal(BUILTIN_PROVIDER_CONTRACTS.proxy.validateConfig({ url: 'https://proxy.test', model: '' }).valid, false);
 
+assert.equal(BUILTIN_PROVIDER_CONTRACTS.gemini_web.validateConfig({nativeAvailable:false}).valid,false);
+assert.equal(BUILTIN_PROVIDER_CONTRACTS.gemini_web.capabilities.streaming,true);
+assert.equal(BUILTIN_PROVIDER_CONTRACTS.gemini_web.capabilities.modelCatalog,true);
 assert.equal(BUILTIN_PROVIDER_CONTRACTS.aistudio.validateConfig({}).valid, true);
 assert.equal(BUILTIN_PROVIDER_CONTRACTS.aistudio.validateConfig({ nativeAvailable: false }).valid, false);
 
@@ -369,7 +372,7 @@ const gateway = createGenerationGateway({
 
 assert.deepEqual(
   gateway.listProviders().map(p => p.id),
-  ['gemini', 'openrouter', 'proxy', 'aistudio', 'experimental-local'],
+  ['gemini', 'openrouter', 'proxy', 'aistudio', 'gemini_web', 'experimental-local'],
 );
 
 assert.equal(gateway.validateConfig('experimental-local', {}).valid, false);

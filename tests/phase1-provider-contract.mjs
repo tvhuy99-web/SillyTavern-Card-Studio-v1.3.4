@@ -31,7 +31,7 @@ const deps = {
   safetySettings: [],
 };
 const gateway = createGenerationGateway(deps);
-assert.deepEqual(gateway.listProviders().map(x=>x.id), ['gemini','openrouter','proxy','aistudio']);
+assert.deepEqual(gateway.listProviders().map(x=>x.id), ['gemini','openrouter','proxy','aistudio','gemini_web']);
 assert.equal(gateway.listProviders().find(x=>x.id==='aistudio').capabilities.testConnection,false);
 await assert.rejects(gateway.generateOnce({source:'typo',prompt:'hi'}), UnsupportedProviderError);
 await assert.rejects(async()=>{for await (const _ of gateway.stream({source:'typo',prompt:'hi'})) {}}, UnsupportedProviderError);
