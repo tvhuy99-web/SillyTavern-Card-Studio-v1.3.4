@@ -1,4 +1,4 @@
-import { summaryChunkSize, isTurnMemory } from '../history-policy.js';
+import { configuredSummaryChunkSize, planChunkSummary, isTurnMemory, summaryRangesForState } from '../history-policy.js';
 
 export function createChatSessionScreen(getDependencies) {
   return function ChatSessionScreen({ sessionId, onBack }) {
@@ -141,12 +141,8 @@ export function createChatSessionScreen(getDependencies) {
 
     const summarySettings = getSummarySettings();
     const contextDepth = summarySettings.context_depth || 24;
-    const resolvedChunkSize = summaryChunkSize(summarySettings, session);
-    const unsummarizedTurnCount = react.useMemo(() => {
-      const totalTurns = countConversationTurns(session.messages);
-      const summarizedTurns = session.longTermSummaries.length * resolvedChunkSize;
-      return Math.max(0, totalTurns - summarizedTurns);
-    }, [session.messages, session.longTermSummaries.length, resolvedChunkSize]);
+    const resolvedChunkSize = configuredSummaryChunkSize(summarySettings);
+    const unsummarizedTurnCount = planChunkSummary(session, summarySettings).count;
 
     const isInitialLoading = session.isLoading && (!session.card || !session.preset);
 
@@ -486,6 +482,7 @@ export function createChatSessionScreen(getDependencies) {
               summaryCount: session.longTermSummaries.length,
               contextDepth,
               chunkSize: resolvedChunkSize,
+              summaryRanges: summaryRangesForState(session),
               queueLength: session.queueLength,
             },
             longTermSummaries: session.longTermSummaries,

@@ -1,5 +1,5 @@
 import { useSessionView } from './session-view.js';
-import { summaryChunkSize, isTurnMemory } from '../history-policy.js';
+import { planChunkSummary, isTurnMemory } from '../history-policy.js';
 import { useSessionPersistence } from './use-session-persistence.js';
 import { useSmartContext } from './use-smart-context.js';
 import { useMessageHistory } from './use-message-history.js';
@@ -56,9 +56,9 @@ export function createChatSessionHook(dependencies) {
       if (state.isLoading || isSummarizing || !state.preset || state.visualState.disableInteractiveMode) return;
       const settings = dependencies.getSmartContextSettings();
       if (isTurnMemory(settings)) return;
-      const depth = settings.context_depth || 24, chunkSize = summaryChunkSize(settings, state);
-      const turns = dependencies.countModelMessages(state.messages), summarizedTurns = state.longTermSummaries.length * chunkSize;
-      if (Math.max(0, turns - summarizedTurns) >= depth) triggerSmartContext();
+      const depth = settings.context_depth || 24;
+      const plan = planChunkSummary(state, settings);
+      if (plan.range && plan.count >= depth) triggerSmartContext();
     }, [state.messages.length, state.isLoading, isSummarizing, state.preset, state.longTermSummaries.length, triggerSmartContext, state.visualState.disableInteractiveMode]);
     useEffect(() => {
       let timer;

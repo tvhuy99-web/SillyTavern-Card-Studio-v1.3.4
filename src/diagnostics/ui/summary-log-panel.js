@@ -1,4 +1,4 @@
-import { partitionTurnMemory } from '../../features/chat/history-policy.js';
+import { partitionTurnMemory, partitionMemoryHistory, resolveSummaryRecords } from '../../features/chat/history-policy.js';
 
 function resolveDiagnosticDeps(getDependencies) {
   const deps = getDependencies();
@@ -31,13 +31,16 @@ export function createSummaryLogPanel(getDependencies) {
     } = resolveDiagnosticDeps(getDependencies);
     let [expandedIndices, setExpandedIndices] = (0, react.useState)(new Set());
     let [showPromptModal, setShowPromptModal] = (0, react.useState)(false);
+    const hasRanges = Array.isArray(stats?.summaryRanges);
+    const memoryState = {messages:messages || [], longTermSummaries, summaryRanges:stats?.summaryRanges};
+    const records = hasRanges ? resolveSummaryRecords(memoryState) : null;
     if (stats?.memoryMode === "turn") {
-      const active = partitionTurnMemory(messages || [], longTermSummaries, getSmartContextSettings().turn_history_keep).archivedIndices;
+      const active = hasRanges ? partitionMemoryHistory(memoryState, {...getSmartContextSettings(), memory_mode:'turn'}).archivedIndices : partitionTurnMemory(messages || [], longTermSummaries, getSmartContextSettings().turn_history_keep).archivedIndices;
       return (0, jsxRuntime.jsxs)("div", {
         className: "space-y-3",
         children: [(0, jsxRuntime.jsx)("p", {
           className: "text-sm text-slate-300",
-          children: "Tóm tắt theo từng lượt: " + longTermSummaries.length + " bản ghi đã lưu; " + active.size + " bản dùng trong prompt"
+          children: (hasRanges ? "Bộ nhớ: " : "Tóm tắt theo từng lượt: ") + longTermSummaries.length + " bản ghi đã lưu; " + active.size + " bản dùng trong prompt"
         }), longTermSummaries.length === 0 ? (0, jsxRuntime.jsx)("p", {
           className: "text-xs text-slate-500",
           children: "Chưa có tóm tắt được trích xuất."
@@ -45,7 +48,7 @@ export function createSummaryLogPanel(getDependencies) {
           className: "bg-slate-900/30 border border-slate-700 rounded-lg",
           children: [(0, jsxRuntime.jsx)("summary", {
             className: "p-3 text-sm font-semibold text-amber-400 cursor-pointer",
-            children: "Tóm tắt #" + (index + 1) + (active.has(index) ? " (Đưa vào bộ nhớ gửi AI)" : " (Đã lưu, chưa đưa vào prompt)")
+            children: "Tóm tắt #" + (index + 1) + (records ? (records[index]?.kind === 'chunk' ? ' · Theo gói' : records[index]?.kind === 'turn' ? ' · Từng lượt' : ' · Phạm vi cũ chưa xác định') : '') + (active.has(index) ? " (Đưa vào bộ nhớ gửi AI)" : " (Đã lưu, chưa đưa vào prompt)")
           }), (0, jsxRuntime.jsxs)("div", {
             className: "p-3 border-t border-slate-700 space-y-2",
             children: [(0, jsxRuntime.jsx)(CopyButton, { textToCopy: summary }), (0, jsxRuntime.jsx)("p", {
@@ -83,6 +86,15 @@ export function createSummaryLogPanel(getDependencies) {
         break;
       }
       0 === summaryIndex && (startIndex = 0);
+      if (records) {
+        const record = records[summaryIndex];
+        if (record?.kind === 'unknown' || !record) { startIndex = 0; endIndex = 0; startTurn = 0; modelCount = 0; }
+        else {
+          startIndex = record.start; endIndex = record.end + 1;
+          startTurn = messages.slice(0,startIndex).filter(m=>m.role==='model').length;
+          modelCount = messages.slice(0,endIndex).filter(m=>m.role==='model').length;
+        }
+      }
       let chatLines = messages.slice(startIndex, endIndex).map(message => `[${"user" === message.role ? "User" : "model" === message.role ? "Char" : "System"}] ${message.content.replace(/<[^>]*>/g, "").trim()}`);
       let dataDescription = chatLines.length > 0 ? `Bao gồm ${chatLines.length} tin nhắn (từ lượt ${startTurn + 1} đến ${modelCount}).` : "(Không tìm thấy dữ liệu tương ứng trong lịch sử hiện tại)";
       return [{
@@ -118,7 +130,7 @@ export function createSummaryLogPanel(getDependencies) {
               className: "text-lg font-mono text-sky-400 font-bold",
               children: [summaryCount, " ", (0, jsxRuntime.jsx)("span", {
                 className: "text-xs text-slate-500 font-normal",
-                children: "gói"
+                children: hasRanges ? "bản" : "gói"
               })]
             })]
           }), (0, jsxRuntime.jsxs)("div", {
@@ -193,7 +205,7 @@ export function createSummaryLogPanel(getDependencies) {
                   children: ["Tóm tắt #", index + 1]
                 }), (0, jsxRuntime.jsx)("span", {
                   className: "text-[10px] text-slate-500 italic",
-                  children: "(Dữ liệu Bền vững)"
+                  children: records ? (records[index]?.kind === 'chunk' ? '(Theo gói)' : records[index]?.kind === 'turn' ? '(Từng lượt)' : '(Phạm vi cũ chưa xác định)') : "(Dữ liệu Bền vững)"
                 })]
               }), (0, jsxRuntime.jsx)("span", {
                 className: " group-open:rotate-90  text-slate-500 text-[10px]",
@@ -234,7 +246,7 @@ export function createSummaryLogPanel(getDependencies) {
                   className: "text-[10px] text-slate-300 leading-relaxed whitespace-pre-wrap",
                   children: summary
                 })
-              }), onRegenerate && (0, jsxRuntime.jsx)("div", {
+              }), onRegenerate && (!records || records[index]?.kind === 'chunk') && (0, jsxRuntime.jsx)("div", {
                 className: "flex justify-end pt-2 border-t border-slate-700/30",
                 children: (0, jsxRuntime.jsx)("button", {
                   onClick: () => (async summaryIndex => {

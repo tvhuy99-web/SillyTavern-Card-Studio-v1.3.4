@@ -19,7 +19,7 @@ export async function processAIResponse(input, deps) {
   }
 
   const settings = deps.getSmartContextSettings?.();
-  const capture = message.memoryCapture || captureMemorySettings(settings);
+  const capture = message.memoryCapture && !message.memoryCapture.completed ? message.memoryCapture : captureMemorySettings(settings);
   const extracted = !input.forced && capture.mode === 'turn'
     ? extractTurnSummary(content, capture.tag) : { content, summary: "" };
   const output = await deps.processOutput(extracted.content, input.messageId);
