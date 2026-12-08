@@ -5,7 +5,7 @@ final class GeminiWebPageScripts {
     static final String INSTALL = """
         (() => {
           "use strict";
-          if (location.origin !== "https://gemini.google.com" || window.__stsGeminiWeb?.version === 5) return;
+          if (location.origin !== "https://gemini.google.com" || window.__stsGeminiWeb?.version === 7) return;
           const all=(selector,root=document)=>Array.from(root.querySelectorAll(selector));
           const visible=el=>!!(el&&el.isConnected&&el.getClientRects().length&&getComputedStyle(el).visibility!=="hidden");
           const first=selectors=>selectors.map(s=>all(s).find(visible)).find(Boolean)||null;
@@ -48,31 +48,44 @@ final class GeminiWebPageScripts {
             for(const icon of all(icons,el)){const decoration=text(icon);if(decoration)rendered=rendered.split(decoration).join("");}
             return rendered.split("\\n").map(s=>s.trim()).find(Boolean)||el.getAttribute("aria-label")||"";
           };
-          const canonicalLabel=el=>label(el).replace(/(?:\\s+|^)(arrow_drop_down|arrow_drop_up|expand_more|expand_less|check_small|check|done)\\s*$/i,"").trim();
+          const canonicalLabel=el=>label(el).replace(/(?:\\s+|^)(arrow_drop_down|arrow_drop_up|expand_more|expand_less|check_small|check|done|close|cancel)\\s*$/i,"").trim();
           const optionTestSlug=el=>{const tid=el?.getAttribute?.("data-test-id")||"";const m=tid.match(/^bard-mode-option-(.+)$/i);return m?slug(m[1]):"";};
           const ariaCurrentModel=el=>{const a=fold(el?.getAttribute?.("aria-label")||"");const m=a.match(/(?:hien tai la|currently(?: set to)?|selected:? )\\s*(.+)$/);return m?slug(m[1]):"";};
           const aliases=el=>[slug(legacyLabel(el)),slug(canonicalLabel(el)),slug(el?.getAttribute("aria-label")),optionTestSlug(el),ariaCurrentModel(el)].filter(Boolean);
           const marker=el=>!!(el&&(el.checked===true||el.classList?.contains("temp-chat-on")||["aria-selected","aria-checked","aria-pressed","data-selected","data-active"].some(name=>el.getAttribute(name)==="true")||["true","page"].includes(el.getAttribute("aria-current"))||el.getAttribute("data-state")==="active"||el.classList.contains("selected")||el.classList.contains("active")||el.classList.contains("mat-button-toggle-checked")||el.querySelector("[aria-checked='true'],[aria-selected='true'],[data-mat-icon-name='check'],mat-icon[fonticon='check'],[aria-label='Selected'],[aria-label='Đã chọn']")||all(icons,el).some(icon=>["check","check_small","done"].includes(fold(text(icon))))));
+          const taskDeselectRe=/(?:bo chon|xoa|tat|thoat|huy|dong|remove|deselect|exit|leave|turn off|close|clear)\\s+(?:che do\\s+)?(?:nhiem vu|cong viec|tasks?|task mode|work mode)/;
           const modeOf=el=>{
             const values=[el?.getAttribute("data-mode"),el?.getAttribute("value"),el?.getAttribute("aria-label"),canonicalLabel(el)].map(fold).map(v=>v.replace(/[,;:]?\\s+(selected|active|da chon|dang chon)$/,''));
-            if(values.some(v=>/^(tasks?|task mode|work|work mode|nhiem vu|che do nhiem vu|cong viec|che do cong viec)$/.test(v)))return "task";
+            if(values.some(v=>/^(tasks?|task mode|work|work mode|nhiem vu|che do nhiem vu|cong viec|che do cong viec)$/.test(v)||taskDeselectRe.test(v)))return "task";
             if(values.some(v=>/^(chat|chat mode|tro chuyen|che do tro chuyen)$/.test(v)))return "chat";
             return "";
           };
-          const modeControls=()=>all("button,[role='tab'],[role='radio'],[role='switch'],[role='button'],mat-button-toggle,[data-mode]").filter(el=>visible(el)&&modeOf(el)&&!el.closest("nav,aside,[role='navigation'],[role='menu'],.cdk-overlay-pane"));
+          const modeControls=()=>all("button,[role='tab'],[role='radio'],[role='switch'],[role='button'],mat-button-toggle,mat-chip,[data-mode]").filter(el=>visible(el)&&modeOf(el)&&!el.closest("nav,aside,[role='navigation'],[role='menu'],.cdk-overlay-pane"));
           let modeControlsSeen=false;
+          let taskClicked=false;
+          const isTaskDeselectControl=el=>{
+            const vals=[el?.getAttribute("aria-label"),el?.getAttribute("title"),el?.getAttribute("mattooltip"),label(el)].map(fold).filter(Boolean);
+            if(vals.some(v=>taskDeselectRe.test(v)))return true;
+            const hasClose=all(icons,el).some(ic=>["close","cancel"].includes(fold(ic.getAttribute("fonticon")||ic.getAttribute("data-mat-icon-name")||text(ic))));
+            return hasClose&&modeOf(el)==="task";
+          };
           const currentMode=()=>{
             const controls=modeControls();
             if(controls.length)modeControlsSeen=true;
+            if(controls.some(isTaskDeselectControl))return "task";
             const marked=[...new Set(controls.filter(marker).map(modeOf))];
             if(marked.length===1)return marked[0];
-            const explicitTaskOff=controls.filter(el=>modeOf(el)==="task"&&(el.getAttribute("aria-pressed")==="false"||el.getAttribute("aria-checked")==="false"));
-            if(!marked.length&&explicitTaskOff.length===1)return "chat";
+            if(/\\/(?:tasks?|work)(?:\\/|$)/i.test(location.pathname))return "task";
+            const taskHeading=all("h1,h2,[role='heading'],[data-test-id*='task-mode'],[data-test-id*='work-mode']").filter(visible);
+            if(taskHeading.some(el=>!el.closest("button,[role='button'],nav,aside,[role='menu']")&&/^(nhiem vu|che do nhiem vu|cong viec|tasks?|task mode)$/.test(fold(canonicalLabel(el)))))return "task";
+            if(taskClicked&&!controls.length&&editor())return "task";
+            const unselectedTaskOnly=controls.length>0&&controls.every(el=>modeOf(el)==="task"&&!marker(el));
+            if(!marked.length&&unselectedTaskOnly)return "chat";
             const indicator=first(["[data-current-mode]","[data-active-mode]","[data-test-id='current-mode']"]);
             const value=fold(indicator?.getAttribute("data-current-mode")||indicator?.getAttribute("data-active-mode")||label(indicator));
             if(/^(task|tasks|work|nhiem vu|cong viec)$/.test(value))return "task";
             if(/^(chat|tro chuyen)$/.test(value))return "chat";
-            if(!modeControlsSeen&&!controls.length&&editor()&&temporaryActive()&&!first(["[data-test-id*='task-mode']","[data-test-id*='work-mode']"]))return "chat";
+            if(!modeControlsSeen&&!controls.length&&editor()&&!first(["[data-test-id*='task-mode']","[data-test-id*='work-mode']"]))return "chat";
             return "";
           };
           const tempNames=/(?:temporary chat|cuoc tro chuyen tam thoi|tro chuyen tam thoi)/;
@@ -111,7 +124,14 @@ final class GeminiWebPageScripts {
           }
           const fresh=()=>!busy()&&!responses().length&&!all("user-query,[data-message-author-role='user']").some(visible);
           const selectorInfo=el=>el?{tag:el.tagName,role:el.getAttribute("role")||"",testId:(el.getAttribute("data-test-id")||"").slice(0,90),label:canonicalLabel(el).slice(0,120),aria:(el.getAttribute("aria-label")||"").slice(0,120),icon:iconName(el),expanded:el.getAttribute("aria-expanded"),selected:marker(el)}:null;
-          const safePage=()=>({ready:!!editor(),busy:busy(),responses:responses().length,fresh:fresh(),temporary:temporaryActive(),mode:currentMode(),modeControls:modeControls().slice(0,8).map(el=>({...selectorInfo(el),mode:modeOf(el)})),temporaryControls:tempButtons().slice(0,5).map(selectorInfo),modelControl:selectorInfo(switcher("model")),thinkingControl:selectorInfo(switcher("thinking"))});
+          const safePage=()=>{
+            const mode=currentMode();
+            const base={path:location.pathname.slice(0,60),ready:!!editor(),busy:busy(),responses:responses().length,fresh:fresh(),temporary:temporaryActive(),mode,modeControls:modeControls().slice(0,8).map(el=>({...selectorInfo(el),mode:modeOf(el)})),temporaryControls:tempButtons().slice(0,5).map(selectorInfo),modelControl:selectorInfo(switcher("model")),thinkingControl:selectorInfo(switcher("thinking"))};
+            if(!mode){
+              base.visibleButtons=all("button,[role='button'],mat-chip").filter(el=>visible(el)&&!el.closest("nav,aside,[role='navigation']")).slice(0,12).map(el=>({label:canonicalLabel(el).slice(0,40),aria:(el.getAttribute("aria-label")||"").slice(0,60),icon:iconName(el),testId:(el.getAttribute("data-test-id")||"").slice(0,40)}));
+            }
+            return base;
+          };
           const enabled=el=>visible(el)&&!el.closest("[disabled],[aria-disabled='true']")&&!el.querySelector("[data-mat-icon-name='lock'],mat-icon[fonticon='lock']")&&!all("mat-icon,.google-symbols",el).some(n=>fold(text(n))==="lock")&&!/^(upgrade|nang cap)\\b/.test(fold(label(el)));
           const editor=()=>first(["rich-textarea .ql-editor[contenteditable='true']",".ql-editor[contenteditable='true']","[contenteditable='true'][role='textbox']","textarea"]);
           const stop=()=>first(["button[data-test-id='stop-button']","button.send-button.stop","button[aria-label*='Stop']","button[aria-label*='stop']","button[aria-label*='Dừng']","button[aria-label*='dừng']"]);
@@ -174,8 +194,9 @@ final class GeminiWebPageScripts {
             const lastThought=thoughtNodes[thoughtNodes.length-1];
             return text(lastThought).slice(0,18000);
           };
+          const modeSatisfied=mode=>currentMode()===mode&&(mode!=="chat"||temporaryActive());
           const api={
-            version:5,state:null,
+            version:7,state:null,
             probe(){return safePage();},
             startTemporary(){
               if(!fresh())return {ok:false,reason:"NOT_FRESH"};
@@ -197,11 +218,14 @@ final class GeminiWebPageScripts {
               return {ok:false,reason:candidates.length?"AMBIGUOUS_TEMPORARY_BUTTON":"TEMPORARY_BUTTON_MISSING",menu:selectorInfo(menu),visibleButtons};
             },
             chooseMode(mode){
-              if(!temporaryActive()||!fresh())return {ok:false,reason:"TEMPORARY_OR_FRESH_REQUIRED"};
+              if(!fresh())return {ok:false,reason:"FRESH_REQUIRED"};
+              if(mode==="chat"&&!temporaryActive())return {ok:false,reason:"TEMPORARY_REQUIRED"};
               if(currentMode()===mode)return {ok:true,active:true};
               const candidates=modeControls().filter(el=>enabled(el)&&modeOf(el)===mode);
               const targets=candidates.filter(el=>!candidates.some(other=>other!==el&&other.contains(el)));
               if(targets.length!==1)return {ok:false,reason:targets.length?"AMBIGUOUS_MODE":"MODE_CONTROL_MISSING"};
+              if(mode==="task")taskClicked=true;
+              else taskClicked=false;
               humanClick(targets[0]);return {ok:true,clicked:true};
             },
             selectionState(kind,key){
@@ -252,7 +276,7 @@ final class GeminiWebPageScripts {
               return api.prepare(id,textValue,mode,model,thinking);
             },
             prepare(id,prompt,mode,model,thinking){
-              if(!fresh()||!temporaryActive()||currentMode()!==mode)return {ok:false,reason:"TEMPORARY_OR_MODE_NOT_VERIFIED"};
+              if(!fresh()||!modeSatisfied(mode))return {ok:false,reason:"TEMPORARY_OR_MODE_NOT_VERIFIED"};
               if(!verified("model",model)||!verified("thinking",thinking))return {ok:false,reason:"SELECTION_CHANGED"};
               const input=editor();if(!input)return {ok:false,reason:"NO_EDITOR"};
               api.state={id,mode,model,thinking,submitted:false,cancelled:false,complete:false,raw:"",networkDone:false,error:"",claimed:false,sawBusy:false};
@@ -269,7 +293,7 @@ final class GeminiWebPageScripts {
               return {ok:true};
             },
             send(id){
-              const s=api.state;if(!s||s.id!==id||s.submitted||s.cancelled||!fresh()||!temporaryActive()||currentMode()!==s.mode)return {ok:false,reason:"TEMPORARY_OR_MODE_CHANGED"};
+              const s=api.state;if(!s||s.id!==id||s.submitted||s.cancelled||!fresh()||!modeSatisfied(s.mode))return {ok:false,reason:"TEMPORARY_OR_MODE_CHANGED"};
               if(!verified("model",s.model)||!verified("thinking",s.thinking))return {ok:false,reason:"SELECTION_CHANGED"};
               const button=first(["button[data-test-id='send-button']","button.send-button",".send-button-container button","button[aria-label='Send message']","button[aria-label='Send']","button[aria-label='Gửi tin nhắn']","button[aria-label='Gửi']"]);
               if(!enabled(button))return {ok:false};

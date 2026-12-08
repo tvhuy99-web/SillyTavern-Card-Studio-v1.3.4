@@ -76,7 +76,7 @@ export function createGeminiWebCatalog(host=globalThis,{storage=host.localStorag
       const pending=(async()=>{
         try{
           const response=await awaitNativeDeadline(()=>native(host)('listModels',{webMode:mode,requestId}),{timeoutMs,message:'GEMINI_WEB_MODEL_TIMEOUT: Không đọc được menu model.'});
-          if(response?.webMode!==mode||response?.temporary!==true)throw Error('Gemini Web chưa xác nhận chế độ '+modeLabel(mode)+' và cuộc trò chuyện tạm thời. Cần APK mới.');
+          if(response?.webMode!==mode||(mode==='chat'&&response?.temporary!==true))throw Error('Gemini Web chưa xác nhận chế độ '+modeLabel(mode)+(mode==='chat'?' và cuộc trò chuyện tạm thời':'')+'. Cần APK mới.');
           const models=normalizeGeminiWebCatalog(response);
           if(!models.length)throw Error('Gemini Web không tìm thấy model khả dụng ở chế độ '+modeLabel(mode)+'. Xem nhật ký.');
           if(state.revision!==revision)throw Error('Danh sách Gemini Web đã bị xóa trong lúc tải.');

@@ -68,6 +68,9 @@ public class GeminiWebTextPlugin extends Plugin {
             thinking = call.getString("thinkingLevel", "default");
             mode = call.getString("webMode", "chat");
         }
+        boolean requiresTemporary() {
+            return "chat".equals(mode);
+        }
     }
 
     private boolean readSavedVisibility() {
@@ -314,7 +317,7 @@ public class GeminiWebTextPlugin extends Plugin {
         }
         if (!catalog && cancelled.isCancelled(j.id)) { call.reject("GEMINI_WEB_CANCELLED"); return; }
         active = j;
-        trace(j, "START", detail("temporary", "required"));
+        trace(j, "START", detail("temporary", j.requiresTemporary() ? "required" : "not-applicable"));
         startForeground(j);
         j.watchdog = () -> fail(j, "GEMINI_WEB_TIMEOUT: Hết thời gian chờ Gemini Web.");
         handler.postDelayed(j.watchdog, catalog ? 120_000L : GENERATION_MS + PAGE_MS + 9 * PICKER_MS);
@@ -344,7 +347,8 @@ public class GeminiWebTextPlugin extends Plugin {
         eval(j, "probe()", probe -> {
             trace(j, "PAGE_READY", probe);
             if (probe.optBoolean("ready") && probe.optBoolean("fresh")) {
-                temporary(j, SystemClock.elapsedRealtime() + PICKER_MS * 2);
+                if (j.requiresTemporary()) temporary(j, SystemClock.elapsedRealtime() + PICKER_MS * 2);
+                else mode(j, SystemClock.elapsedRealtime() + PICKER_MS * 2);
             } else later(j, 350, () -> waitPage(j, deadline));
         });
     }
@@ -374,17 +378,18 @@ public class GeminiWebTextPlugin extends Plugin {
     private void mode(Job j, long deadline) {
         if (SystemClock.elapsedRealtime() >= deadline) {
             presentation(true);
-            fail(j, "GEMINI_WEB_MODE_UNAVAILABLE: Không xác nhận được chế độ " + j.mode + " trong cuộc trò chuyện tạm thời. Chưa gửi nội dung.");
+            fail(j, "GEMINI_WEB_MODE_UNAVAILABLE: Không xác nhận được chế độ " + j.mode + ". Chưa gửi nội dung.");
             return;
         }
         eval(j, "probe()", probe -> {
             trace(j, "WEB_MODE_CHECK", probe);
-            if (probe.optBoolean("temporary") && probe.optBoolean("fresh") && j.mode.equals(probe.optString("mode")) && probe.optBoolean("ready")) {
+            boolean tempOk = !j.requiresTemporary() || probe.optBoolean("temporary");
+            if (tempOk && probe.optBoolean("fresh") && j.mode.equals(probe.optString("mode")) && probe.optBoolean("ready")) {
                 if (j.catalog) catalog(j);
                 else select(j, "model", j.model, () -> select(j, "thinking", j.thinking, () -> transferPromptChunk(j, 0)));
                 return;
             }
-            if (!j.modeClicked && probe.optBoolean("temporary") && probe.optBoolean("fresh")) {
+            if (!j.modeClicked && tempOk && probe.optBoolean("fresh")) {
                 eval(j, "chooseMode(" + quote(j.mode) + ")", clicked -> {
                     trace(j, "WEB_MODE_SWITCH", clicked);
                     j.modeClicked = clicked.optBoolean("clicked");
@@ -415,11 +420,12 @@ public class GeminiWebTextPlugin extends Plugin {
             if (next >= 2) {
                 eval(j, "close()", ignored -> later(j, 300, () -> eval(j, "probe()", probe -> {
                     trace(j, "CATALOG_MODE_CONFIRM", probe);
-                    if (!probe.optBoolean("temporary") || !j.mode.equals(probe.optString("mode"))) { fail(j, "GEMINI_WEB_MODE_CHANGED"); return; }
+                    boolean tempOk = !j.requiresTemporary() || probe.optBoolean("temporary");
+                    if (!tempOk || !j.mode.equals(probe.optString("mode"))) { fail(j, "GEMINI_WEB_MODE_CHANGED"); return; }
                     JSObject result = new JSObject();
                     result.put("models", models);
                     result.put("webMode", j.mode);
-                    result.put("temporary", true);
+                    result.put("temporary", probe.optBoolean("temporary"));
                     success(j, result);
                 })));
             } else later(j, 250, () -> catalogPoll(j, deadline, signature, next));
