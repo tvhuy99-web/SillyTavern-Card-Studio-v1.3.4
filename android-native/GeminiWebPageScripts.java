@@ -6,7 +6,7 @@ final class GeminiWebPageScripts {
     static final String INSTALL = """
         (() => {
           "use strict";
-          if (location.origin !== "https://gemini.google.com" || window.__stsGeminiWeb?.version === 1) return;
+          if (location.origin !== "https://gemini.google.com" || window.__stsGeminiWeb?.version === 2) return;
           const all=(selector,root=document)=>Array.from(root.querySelectorAll(selector));
           const visible=el=>!!(el&&el.isConnected&&el.getClientRects().length&&getComputedStyle(el).visibility!=="hidden");
           const first=selectors=>selectors.map(s=>all(s).find(visible)).find(Boolean)||null;
@@ -14,14 +14,59 @@ final class GeminiWebPageScripts {
           const fold=s=>String(s||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/đ/g,"d").toLowerCase().replace(/\\s+/g," ").trim();
           const slug=s=>{const key=fold(s).replace(/^gemini[-\\s]+/,"").replace(/[^a-z0-9._-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,110);return key?"gemini-"+key:"";};
           const effort=s=>({"thap nhanh chong va hieu qua":"low","trung binh do sau can bang":"medium","cao cuc ky ky luong":"high",low:"low",thap:"low",medium:"medium","trung binh":"medium",high:"high",cao:"high",standard:"standard","tieu chuan":"standard",extended:"extended","mo rong":"extended","extended thinking":"extended","suy nghi mo rong":"extended"})[fold(s)]||"";
-          const label=el=>{
+          const interactive="button,[role='button'],[role='menuitem'],[role='menuitemradio'],[role='menuitemcheckbox'],[role='option'],[role='radio'],gem-menu-item,mat-expansion-panel-header";
+          const icons="mat-icon,svg,.google-symbols,.material-symbols-outlined";
+          // The detached clone in v1 loses rendered line breaks. Prefer a primary
+          // label belonging to this item, then the actual visible rendered text.
+          const legacyLabel=el=>{
             if(!el)return "";
-            const primary=el.querySelector(".picker-primary-text,[data-test-id='primary-text'],.item-label,.label");
-            if(primary&&text(primary))return text(primary).split("\\n")[0].trim();
             const copy=el.cloneNode(true);
             all("mat-icon,svg,[aria-hidden='true'],.picker-secondary-text,.google-symbols,.material-symbols-outlined",copy).forEach(n=>n.remove());
             return text(copy).split("\\n").find(s=>s.trim())?.trim()||el.getAttribute("aria-label")||"";
           };
+          const label=el=>{
+            if(!el)return "";
+            const primary=all(".picker-primary-text,[data-test-id='primary-text'],.item-label,.label",el).find(node=>!all(interactive,el).some(child=>child!==node&&child.contains(node)));
+            if(primary&&text(primary))return text(primary).split("\\n").map(s=>s.trim()).find(Boolean)||"";
+            let rendered=text(el);
+            for(const icon of all(icons,el)){const decoration=text(icon);if(decoration)rendered=rendered.split(decoration).join("");}
+            return rendered.split("\\n").map(s=>s.trim()).find(Boolean)||el.getAttribute("aria-label")||"";
+          };
+          const canonicalLabel=el=>label(el).replace(/(?:\\s+|^)(arrow_drop_down|arrow_drop_up|expand_more|expand_less|check_small|check|done)\\s*$/i,"").trim();
+          const aliases=el=>[slug(legacyLabel(el)),slug(canonicalLabel(el)),slug(el?.getAttribute("aria-label"))].filter(Boolean);
+          const marker=el=>!!(el&&(el.checked===true||["aria-selected","aria-checked","aria-pressed","data-selected","data-active"].some(name=>el.getAttribute(name)==="true")||el.getAttribute("aria-current")==="true"||el.classList.contains("selected")||el.classList.contains("active")||el.classList.contains("mat-button-toggle-checked")||el.querySelector("[aria-checked='true'],[aria-selected='true'],[data-mat-icon-name='check'],mat-icon[fonticon='check'],[aria-label='Selected'],[aria-label='Đã chọn']")||all(icons,el).some(icon=>["check","check_small","done"].includes(fold(text(icon))))));
+          const modeOf=el=>{
+            const values=[el?.getAttribute("data-mode"),el?.getAttribute("value"),el?.getAttribute("aria-label"),canonicalLabel(el)].map(fold);
+            if(values.some(v=>/^(tasks?|task mode|work|work mode|nhiem vu|che do nhiem vu|cong viec|che do cong viec)$/.test(v)))return "task";
+            if(values.some(v=>/^(chat|chat mode|tro chuyen|che do tro chuyen)$/.test(v)))return "chat";
+            return "";
+          };
+          const modeControls=()=>all("button,[role='tab'],[role='radio'],[role='switch'],[role='button'],mat-button-toggle,[data-mode]").filter(el=>visible(el)&&modeOf(el)&&!el.closest("nav,aside,[role='navigation'],[role='menu'],.cdk-overlay-pane"));
+          const currentMode=()=>{
+            const controls=modeControls();
+            const marked=[...new Set(controls.filter(marker).map(modeOf))];
+            if(marked.length===1)return marked[0];
+            // Explicit mode indicators from the composer, not the mere presence of a menu item.
+            const indicator=first(["[data-current-mode]","[data-active-mode]","[data-test-id='current-mode']"]);
+            const value=fold(indicator?.getAttribute("data-current-mode")||indicator?.getAttribute("data-active-mode")||label(indicator));
+            if(/^(task|tasks|work|nhiem vu|cong viec)$/.test(value))return "task";
+            if(/^(chat|tro chuyen)$/.test(value))return "chat";
+            // Accounts on the old single-mode UI do not expose the task switch.
+            if(!controls.length&&editor()&&temporaryActive()&&!first(["[data-test-id*='task-mode']","[data-test-id*='work-mode']"]))return "chat";
+            return "";
+          };
+          const tempNames=/^(temporary chat|start (a )?temporary chat|new temporary chat|cuoc tro chuyen tam thoi|bat dau (cuoc )?tro chuyen tam thoi|tro chuyen tam thoi)(\\s*[\\u2026.]*)$/;
+          const tempExit=/^(exit|leave|turn off|end|close) temporary chat$|^(thoat|roi|tat|ket thuc|dong) (cuoc )?tro chuyen tam thoi$/;
+          const tempButtons=()=>all("button,[role='button'],a").filter(el=>visible(el)&&[el.getAttribute("aria-label"),el.getAttribute("title"),canonicalLabel(el)].some(v=>tempNames.test(fold(v))));
+          function temporaryActive(){
+            if(tempButtons().some(marker))return true;
+            const indicators=all("h1,h2,[role='heading'],[data-test-id='temporary-chat-indicator'],[data-test-id='temporary-chat-banner'],[data-test-id='temporary-chat-header'],[data-test-id='temporary-chat-status']").filter(visible);
+            if(indicators.some(el=>!el.closest("button,[role='button'],[role='tooltip'],[role='dialog']")&&tempNames.test(fold(label(el)))))return true;
+            return all("button,[role='button']").some(el=>visible(el)&&[el.getAttribute("aria-label"),el.getAttribute("title")].some(v=>tempExit.test(fold(v))));
+          }
+          const fresh=()=>!busy()&&!responses().length&&!all("user-query,[data-message-author-role='user']").some(visible);
+          const selectorInfo=el=>el?{tag:el.tagName,role:el.getAttribute("role")||"",testId:(el.getAttribute("data-test-id")||"").slice(0,90),label:canonicalLabel(el).slice(0,120),aria:(el.getAttribute("aria-label")||"").slice(0,120),expanded:el.getAttribute("aria-expanded"),selected:marker(el)}:null;
+          const safePage=()=>({ready:!!editor(),busy:busy(),responses:responses().length,fresh:fresh(),temporary:temporaryActive(),mode:currentMode(),modeControls:modeControls().slice(0,8).map(el=>({...selectorInfo(el),mode:modeOf(el)})),temporaryControls:tempButtons().slice(0,5).map(selectorInfo),modelControl:selectorInfo(switcher("model")),thinkingControl:selectorInfo(switcher("thinking"))});
           const enabled=el=>visible(el)&&!el.closest("[disabled],[aria-disabled='true']")&&!el.querySelector("[data-mat-icon-name='lock'],mat-icon[fonticon='lock']")&&!all("mat-icon,.google-symbols",el).some(n=>fold(text(n))==="lock")&&!/^(upgrade|nang cap)\\b/.test(fold(label(el)));
           const editor=()=>first(["rich-textarea .ql-editor[contenteditable='true']",".ql-editor[contenteditable='true']","[contenteditable='true'][role='textbox']","textarea"]);
           const stop=()=>first(["button[data-test-id='stop-button']","button.send-button.stop","button[aria-label*='Stop']","button[aria-label*='stop']","button[aria-label*='Dừng']","button[aria-label*='dừng']"]);
@@ -33,13 +78,15 @@ final class GeminiWebPageScripts {
           const busy=()=>!!(stop()||responses().some(n=>n.getAttribute("aria-busy")==="true"||n.querySelector("[aria-busy='true']")));
           const switcher=kind=>{
             const known=kind==="model"?["bard-mode-switcher button","[data-test-id='bard-mode-menu-button']",".input-area-switch","button[aria-label*='model']","button[aria-label*='mô hình']"]:["[value='thinking_level']","[data-test-id='thinking-level']","button[data-test-id*='thinking']","button[aria-label*='Thinking level']","button[aria-label*='Mức độ suy nghĩ']"];
-            return first(known)||all("button,[role='combobox'],[role='button'],mat-expansion-panel-header").find(el=>visible(el)&&(kind==="model"?/^(select|choose|change|switch|chon|doi).*(model|mo hinh)/.test(fold(el.getAttribute("aria-label"))):/^(thinking level|muc do suy nghi|muc suy nghi|cap do tu duy)/.test(fold(label(el)))))||null;
+            return first(known)||all("button,[role='combobox'],[role='button'],mat-expansion-panel-header,gem-menu-item").find(el=>visible(el)&&(kind==="model"?/^(select|choose|change|switch|chon|doi).*(model|mo hinh)|^(model selector|bo chon mo hinh|trinh chon mo hinh)/.test(fold(el.getAttribute("aria-label"))):/^(thinking level|muc do suy nghi|muc suy nghi|cap do tu duy|cap do suy nghi|muc tu duy)/.test(fold(label(el)))))||null;
           };
           const activeKey=kind=>{
-            if(kind==="model")return slug(label(switcher("model")));
+            if(kind==="model")return slug(canonicalLabel(switcher("model")));
             const control=switcher("thinking");
             const secondary=switcher("model")?.querySelector(".picker-secondary-text,[data-test-id='secondary-text']");
-            return effort(control?.getAttribute("value"))||effort(label(control).replace(/^(Thinking level|Mức độ suy nghĩ|Mức suy nghĩ)\\s*:?\\s*/i,""))||effort(text(secondary));
+            const modelText=text(switcher("model")).replace(/(?:arrow_drop_down|arrow_drop_up|expand_more|expand_less)/g,"").trim();
+            const suffix=modelText.match(/(?:^|\\s)(Trung bình|Thấp|Cao|Medium|Low|High|Standard|Extended)\\s*$/i);
+            return effort(control?.getAttribute("value"))||effort(label(control).replace(/^(Thinking level|Mức độ suy nghĩ|Mức suy nghĩ|Cấp độ tư duy|Cấp độ suy nghĩ|Mức tư duy)\\s*:?\\s*/i,""))||effort(text(secondary))||effort(suffix?.[1]);
           };
           let picker=null;
           const menuNodes=()=>{
@@ -50,27 +97,56 @@ final class GeminiWebPageScripts {
             return [...new Set(panels.length?panels.flatMap(p=>all(selector,p)):all("gem-menu-item,[role='menuitem'],[role='menuitemradio'],[role='option']"))].filter(visible);
           };
           const isThinkingHeader=el=>el.getAttribute("value")==="thinking_level"||/^(thinking level|muc do suy nghi|muc suy nghi|cap do tu duy)/.test(fold(label(el)));
-          const keyOf=(el,kind)=>kind==="thinking"?(effort(el.getAttribute("value"))||effort(label(el))):slug(label(el));
-          const selected=el=>el.getAttribute("aria-selected")==="true"||el.getAttribute("aria-checked")==="true"||el.checked===true||el.classList.contains("selected")||!!el.querySelector("[data-mat-icon-name='check'],mat-icon[fonticon='check'],[aria-label='Selected'],[aria-label='Đã chọn']");
+          const keyOf=(el,kind)=>kind==="thinking"?(effort(el.getAttribute("value"))||effort(label(el))):slug(canonicalLabel(el));
+          const selected=marker;
+          const matches=(el,kind,key)=>keyOf(el,kind)===key||(kind==="model"&&aliases(el).includes(key));
+          const pickerRows=kind=>items(kind).map(el=>({id:keyOf(el,kind),name:canonicalLabel(el).slice(0,120),selected:selected(el),aliases:kind==="model"?[...new Set(aliases(el))]:[]}));
           const items=kind=>{
             const nodes=menuNodes().filter(el=>{
               if(!enabled(el))return false;
               const key=keyOf(el,kind),title=fold(label(el));
-              if(kind==='model'&&el.matches('button')&&!el.matches('[role=menuitem],[role=menuitemradio],[role=option]')&&!el.closest('gem-menu-item')&&!el.querySelector('.picker-primary-text,[data-test-id=primary-text]'))return false;
+              if(kind==='model'&&(!canonicalLabel(el)||modeOf(el)||tempNames.test(title)||tempExit.test(title)))return false;
+              if(kind==='model'&&el.matches('button')&&!el.matches('[role=menuitem],[role=menuitemradio],[role=option]')&&!el.closest('gem-menu-item')&&!el.querySelector('.picker-primary-text,[data-test-id=primary-text],.item-label,.label')&&!selected(el))return false;
               return !!key&&(kind==="thinking"||(!effort(label(el))&&!isThinkingHeader(el)&&!/^(auto model selection|tu dong chon|chon mo hinh thong minh|close|dong|back|quay lai)$/.test(title)));
             });
             return nodes.filter(el=>!nodes.some(other=>other!==el&&other.contains(el)&&keyOf(other,kind)===keyOf(el,kind)));
           };
           const close=()=>{
             document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",code:"Escape",bubbles:true}));
-            first([".cdk-overlay-backdrop"])?.click();picker=null;
+            if(picker)first([".cdk-overlay-backdrop"])?.click();picker=null;
           };
           const api={
-            version:1,state:null,
-            probe(){return {ready:!!editor(),busy:busy(),responses:responses().length,path:location.pathname};},
+            version:2,state:null,
+            probe(){return safePage();},
+            startTemporary(){
+              if(!fresh())return {ok:false,reason:"NOT_FRESH"};
+              if(temporaryActive())return {ok:true,active:true};
+              const candidates=tempButtons().filter(enabled);
+              if(candidates.length===1){candidates[0].click();return {ok:true,clicked:true};}
+              // On mobile, the temporary-chat control is in the navigation sidebar.
+              const menu=first(["button[data-test-id='side-nav-menu-button']","button[data-test-id='menu-button']","button[aria-label='Open sidebar']","button[aria-label='Open menu']","button[aria-label='Main menu']","button[aria-label='Mở thanh bên']","button[aria-label='Trình đơn']","button[aria-label='Mở trình đơn']"]);
+              if(!candidates.length&&enabled(menu)&&menu.getAttribute("aria-expanded")!=="true"){menu.click();return {ok:true,sidebar:true};}
+              return {ok:false,reason:candidates.length?"AMBIGUOUS_TEMPORARY_BUTTON":"TEMPORARY_BUTTON_MISSING"};
+            },
+            chooseMode(mode){
+              if(!temporaryActive()||!fresh())return {ok:false,reason:"TEMPORARY_OR_FRESH_REQUIRED"};
+              if(currentMode()===mode)return {ok:true,active:true};
+              const candidates=modeControls().filter(el=>enabled(el)&&modeOf(el)===mode);
+              const targets=candidates.filter(el=>!candidates.some(other=>other!==el&&other.contains(el)));
+              if(targets.length!==1)return {ok:false,reason:targets.length?"AMBIGUOUS_MODE":"MODE_CONTROL_MISSING"};
+              targets[0].click();return {ok:true,clicked:true};
+            },
+            selectionState(kind,key){
+              const current=activeKey(kind),control=switcher(kind);
+              const matching=picker?.kind===kind?items(kind).filter(el=>matches(el,kind,key)):[];
+              const checked=matching.length===1&&selected(matching[0]);
+              return {ok:current===key||(kind==="model"&&aliases(control).includes(key))||checked,active:current,control:selectorInfo(control),matches:matching.length,checked,menuOpen:picker?.kind===kind&&menuNodes().length>0,options:picker?.kind===kind?pickerRows(kind).slice(0,30):[]};
+            },
             open(kind){
-              if(busy())return {ok:false};
-              close();
+              if(busy())return {ok:false,reason:"BUSY"};
+              // Closing a stale menu before selecting a new control is safe, but never
+              // click a generic unrelated backdrop when no picker is open.
+              if(picker)close();
               let control=switcher(kind);
               if(!control&&kind==="thinking")control=switcher("model");
               if(!enabled(control))return {ok:false};
@@ -84,21 +160,21 @@ final class GeminiWebPageScripts {
                 const nested=menuNodes().find(el=>enabled(el)&&isThinkingHeader(el));
                 if(nested&&nested!==picker.control){picker.control=nested;if(nested.getAttribute("aria-expanded")!=="true")nested.click();}
               }
-              return items(kind).map(el=>({id:keyOf(el,kind),name:label(el).slice(0,120),selected:selected(el)}));
+              return pickerRows(kind);
             },
-            verify(kind,key){return {ok:activeKey(kind)===key||(picker?.kind===kind&&items(kind).some(el=>keyOf(el,kind)===key&&selected(el))),active:activeKey(kind)};},
+            verify(kind,key){return api.selectionState(kind,key);},
             choose(kind,key){
               if(busy()||picker?.kind!==kind)return {ok:false};
-              const found=items(kind).filter(el=>keyOf(el,kind)===key);
-              if(found.length!==1)return {ok:false};
+              const found=items(kind).filter(el=>matches(el,kind,key));
+              if(found.length!==1)return {ok:false,reason:"AMBIGUOUS_OR_MISSING",matches:found.length};
               if(!selected(found[0]))found[0].click();
-              return {ok:true};
+              return {ok:true,clicked:!selected(found[0]),target:keyOf(found[0],kind)};
             },
             close,
-            prepare(id,prompt){
-              if(busy()||responses().length||location.pathname.replace(/\\/$/,"")!=="/app")return {ok:false,reason:"NOT_FRESH"};
+            prepare(id,prompt,mode){
+              if(!fresh()||!temporaryActive()||currentMode()!==mode)return {ok:false,reason:"TEMPORARY_OR_MODE_NOT_VERIFIED"};
               const input=editor();if(!input)return {ok:false,reason:"NO_EDITOR"};
-              api.state={id,submitted:false,cancelled:false,complete:false,raw:"",networkDone:false,error:"",claimed:false,sawBusy:false};
+              api.state={id,mode,submitted:false,cancelled:false,complete:false,raw:"",networkDone:false,error:"",claimed:false,sawBusy:false};
               input.focus();
               if(input.tagName==="TEXTAREA"||input.tagName==="INPUT"){
                 const proto=input.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
@@ -109,7 +185,7 @@ final class GeminiWebPageScripts {
               return {ok:true};
             },
             send(id){
-              const s=api.state;if(!s||s.id!==id||s.submitted||s.cancelled||busy())return {ok:false};
+              const s=api.state;if(!s||s.id!==id||s.submitted||s.cancelled||!fresh()||!temporaryActive()||currentMode()!==s.mode)return {ok:false,reason:"TEMPORARY_OR_MODE_CHANGED"};
               const button=first(["button[data-test-id='send-button']","button.send-button",".send-button-container button","button[aria-label='Send message']","button[aria-label='Send']","button[aria-label='Gửi tin nhắn']","button[aria-label='Gửi']"]);
               if(!enabled(button))return {ok:false};
               s.submitted=true;button.click();return {ok:true};
