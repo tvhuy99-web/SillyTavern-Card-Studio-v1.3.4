@@ -51,8 +51,9 @@ assert.deepEqual(buildRewindPatch(state,1,{initialVariables:()=>({}),buildLorebo
 assert.equal(createSessionSnapshot(state).summaryChunkSize,2);
 let slice;state.setSessionData=patch=>{state={...state,...patch};};const ol=()=>state;ol.getState=()=>state;
 const summary=useSmartContext({sessionStore:ol,react:{useCallback:f=>f},__stsRuntimeState:runtimeState,getSmartContextSettings:()=>settings,dispatchSystemLog(){},generateSummary:async history=>{slice=history;return 'new summary';}});
-await summary.triggerSummarization();assert.deepEqual(slice.map(m=>m.id),['2','3']);assert.equal(state.summaryChunkSize,2);assert.deepEqual(state.longTermSummaries,['old','new summary']);
+await summary.triggerSummarization();assert.deepEqual(slice.map(m=>m.id),['2']);assert.equal(state.summaryChunkSize,2);assert.deepEqual(state.longTermSummaries,['old','new summary']);
+ assert.deepEqual(state.summaryRanges.map(r=>r.messageIds),[['0','1'],['2']]);
 let captured;const prompt=createRuntimePromptBuilder({readState:()=>state,readLorebooks:()=>[],resolvePreset:()=>state.preset,turnPolicy:{modelContextContent:m=>m.content},baseSections:()=>({baseSections:[]}),buildPrompt:(...args)=>{captured=args;return {fullPrompt:'result'};},readContextSettings:()=>settings,writeGlobalVariables(){},publish(){}});
-await prompt(false,{user_input:'next'},()=>{});assert.equal(captured[5],2);assert.deepEqual(captured[4],state.longTermSummaries);
-await prompt(false,{user_input:'next',max_chat_history:1},()=>{});assert.deepEqual(captured[4],[]);
-console.log('D4: cross-dialog catalog ownership, origin/iframe navigation, pinned summary chunk and prompt scope PASS');
+await prompt(false,{user_input:'next'},()=>{});assert.equal(captured[5],2);assert.deepEqual(captured[4],state.longTermSummaries);assert.deepEqual(captured[17].summaryRanges,state.summaryRanges);
+await prompt(false,{user_input:'next',max_chat_history:1},()=>{});assert.deepEqual(captured[4],[]);assert.deepEqual(captured[17].summaryRanges,[]);
+console.log('D4: cross-dialog catalog ownership, origin/iframe navigation, original chunk ranges, new chunk size and prompt scope PASS');

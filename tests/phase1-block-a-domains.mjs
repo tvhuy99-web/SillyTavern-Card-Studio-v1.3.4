@@ -34,7 +34,7 @@ assert.equal(tree.type,b.StrictMode);const app=tree.props.children.type();assert
 assert.throws(()=>mountApplication({document:{getElementById:()=>null}}),/Could not find root/);
 
 let revision=1, pendingResolve, pendingReject, writes=[];
-let state={sessionId:'a',messages:[{role:'user',content:'u'},{role:'model',content:'m'}],longTermSummaries:[],summaryQueue:[],card:{name:'A'},isSummarizing:false};
+let state={sessionId:'a',messages:[{id:'u1',role:'user',content:'u'},{id:'a1',role:'model',content:'m'}],longTermSummaries:[],summaryQueue:[],card:{name:'A'},isSummarizing:false};
 state.setSessionData=patch=>{writes.push(patch);Object.assign(state,patch)};
 const ol=()=>state;ol.getState=()=>state;
 const deps={sessionStore:ol,react:{useCallback:fn=>fn},__stsRuntimeState:{getSessionRevision:()=>revision},getSmartContextSettings:()=>({summarization_chunk_size:1}),dispatchSystemLog:()=>{},generateSummary:()=>new Promise((resolve,reject)=>{pendingResolve=resolve;pendingReject=reject})};

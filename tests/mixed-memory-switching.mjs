@@ -127,4 +127,21 @@ const switchMode=mode=>SmartContextSettings().props.children[1].props.onChange({
 switchMode('turn');const epoch=uiSettings.memory_epoch;switchMode('chunk');
 assert.notEqual(uiSettings.memory_epoch,epoch);
 assert.equal(uiSettings.summarization_chunk_size,6);
+// A generation that started in turn mode still owns its extracted tag even
+// if the global mode or tag is changed before its response arrives.
+const priorCount=state.longTermSummaries.length;
+const inFlightId='in-flight';
+const captured=captureMemorySettings(cfg('turn','old-mode'));
+setSessionData({messages:[...state.messages,{id:'u-in-flight',role:'user',content:'input'},{id:inFlightId,role:'model',content:'...',memoryCapture:captured}]});
+settings={...cfg('chunk','new-mode'),turn_summary_tag:'new-tag'};
+await processAIResponse({messageId:inFlightId,content:'answer <Tóm tắt ngắn>original extraction</Tóm tắt ngắn>'},{
+  getState:()=>state,getSessionRevision:()=>revision,getSmartContextSettings:()=>settings,
+  processOutput:async value=>{setSessionData({messages:state.messages.map(m=>m.id===inFlightId?{...m,content:value}:m)});return true;},
+  setSessionData,logSystemMessage(){},logResponse(){},playSound(){},nextSequence:()=>23,
+});
+assert.equal(state.longTermSummaries.length,priorCount+1);
+assert.equal(state.longTermSummaries.at(-1),'original extraction');
+assert.equal(state.messages.at(-1).memoryCapture.epoch,'old-mode');
+assert.equal(resolveSummaryRecords(state).at(-1).endId,inFlightId);
+assert.equal(planChunkSummary(state,settings).count,0);
 console.log('Mixed memory: mode epochs, ranges, gap handling, prompt, persistence, retry and regeneration PASS');

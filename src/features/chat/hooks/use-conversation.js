@@ -163,7 +163,7 @@ export function createConversationHook(dependencies) {
     const handleArenaSelection = dependencies.react.useCallback(async (messageId, selectedSide) => {
       const currentState = dependencies.sessionStore.getState();
       const targetMessage = currentState.messages.find(message => message.id === messageId);
-      if (!targetMessage || !targetMessage.arena) {
+      if (!targetMessage || !targetMessage.arena || targetMessage.arena.selected === selectedSide) {
         return;
       }
 
@@ -183,7 +183,6 @@ export function createConversationHook(dependencies) {
 
       const selectedContent = arenaDecision.content;
       const selectedModelName = arenaDecision.name;
-      if (targetMessage.arena.selected === selectedSide) return;
       const selectedMessage = { ...targetMessage, content:selectedContent, arena:{ ...targetMessage.arena, selected:selectedSide },
         ...(targetMessage.memoryCapture ? {memoryCapture:{...targetMessage.memoryCapture, completed:false}} : {}) };
       if (targetMessage.arena.selected) {
