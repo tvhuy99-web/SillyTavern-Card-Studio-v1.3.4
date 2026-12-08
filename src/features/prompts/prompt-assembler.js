@@ -177,6 +177,7 @@ export async function assemblePrompt(
     longTermSummaries,
     summaryChunkSize,
     turnHistoryKeep: historyOptions.turnHistoryKeep,
+    summaryRanges: historyOptions.summaryRanges,
     contextMode,
     userName,
     characterName,

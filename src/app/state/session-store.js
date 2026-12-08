@@ -52,6 +52,8 @@ export function createSessionStore(dependencies) {
                 }
                 return setState(draft => {
                     if (patch.sessionId && patch.sessionId !== draft.sessionId) dependencies.__stsDiagnosticsState.activate(patch.sessionId);
+                    if (Object.hasOwn(patch,'longTermSummaries') && !Object.hasOwn(patch,'summaryRanges')) draft.summaryRanges = null;
+                    if (Object.hasOwn(patch,'sessionId') && patch.sessionId !== draft.sessionId && !Object.hasOwn(patch,'summaryRanges')) draft.summaryRanges = null;
                     Object.assign(draft, patch);
                     if (patch.sessionId) draft.logs = dependencies.__stsDiagnosticsState.snapshot();
                     if (patch.logs) draft.logs = dependencies.__stsDiagnosticsState.replace(patch.logs);
@@ -65,7 +67,7 @@ export function createSessionStore(dependencies) {
             setMessages: value => setField('messages', value),
             setVariables: value => setField('variables', value),
             ...createDiagnosticsActions(setState, dependencies),
-            setLongTermSummaries: value => setField('longTermSummaries', value),
+            setLongTermSummaries: value => setState(draft => { draft.longTermSummaries = value; draft.summaryRanges = null; }),
             setSummaryQueue: value => setField('summaryQueue', value),
             setStoryQueue: value => setField('storyQueue', value),
             clearStoryQueue: () => setField('storyQueue', []),

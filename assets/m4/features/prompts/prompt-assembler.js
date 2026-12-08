@@ -1,22 +1,22 @@
 import { extractStoryContent } from './story-content.js';
-import { createMacroProcessing } from '../../../recovered/features/prompts/macro-processing.js';
-import { createRegexProcessing } from '../../../recovered/features/chat/regex-processing.js';
-import { createTableProcessing } from '../../../recovered/features/rpg/table-processing.js';
-import { buildSmartStateBlock } from '../../../smart-state-service-v1.3.6.js';
+import { createMacroProcessing } from './macro-processing.js';
+import { createRegexProcessing } from '../chat/regex-processing.js';
+import { createTableProcessing } from '../rpg/table-processing.js';
+import { buildSmartStateBlock } from '../state/smart-state-service.js';
 import {
   normalizePromptVariableScopes,
   readGlobalVariables,
-} from '../../../variable-scope-service-v1.3.6.js';
+} from '../state/variable-scope-service.js';
 import {
   buildBasePromptSections,
   renderStructuredPromptSections,
-} from '../../../recovered/features/prompts/assembler/base-section-builder.js';
-import { buildHistoryContext } from '../../../recovered/features/prompts/assembler/history-context-builder.js';
+} from './assembler/base-section-builder.js';
+import { buildHistoryContext } from './assembler/history-context-builder.js';
 import {
   defaultGetVariable,
   defaultMutateVariable,
-} from '../../../recovered/features/prompts/assembler/prompt-variable-operations.js';
-import { buildWorldInfoSections } from '../../../recovered/features/prompts/assembler/world-info-placement.js';
+} from './assembler/prompt-variable-operations.js';
+import { buildWorldInfoSections } from './assembler/world-info-placement.js';
 
 const defaultMacroHelpers = createMacroProcessing({});
 const defaultTableHelpers = createTableProcessing({
@@ -177,6 +177,7 @@ export async function assemblePrompt(
     longTermSummaries,
     summaryChunkSize,
     turnHistoryKeep: historyOptions.turnHistoryKeep,
+    summaryRanges: historyOptions.summaryRanges,
     contextMode,
     userName,
     characterName,

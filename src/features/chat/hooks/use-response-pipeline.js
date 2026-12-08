@@ -1,4 +1,5 @@
 import { useSessionView } from './session-view.js';
+import { captureMemorySettings } from '../history-policy.js';
 const CHOICE_TAG_RE = /\[CHOICE:\s*(?:["'“「])(.*?)(?:["'”」])\s*\]/gi;
 
 function extractQuickReplyChoices(rawResponseText) {
@@ -113,6 +114,7 @@ export function useResponsePipeline(dependencies) {
     role,
     content: '...',
     timestamp: Date.now(),
+    ...(role === 'model' ? { memoryCapture: captureMemorySettings(dependencies.getSmartContextSettings?.()) } : {}),
   }), []);
 
   return {

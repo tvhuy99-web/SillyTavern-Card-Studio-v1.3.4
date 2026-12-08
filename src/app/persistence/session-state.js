@@ -10,6 +10,7 @@ export const sessionStateContract = Object.freeze({
   persistent: Object.freeze([
     'chatHistory',
     'longTermSummaries',
+    'summaryRanges',
     'summaryChunkSize',
     'summaryQueue',
     'storyQueue',
@@ -184,6 +185,7 @@ export function createSessionSnapshot(state, overrides = {}, deps = {}) {
     userPersonaId: overrides.persona === undefined ? state.persona?.id || null : overrides.persona?.id || null,
     chatHistory: messages,
     longTermSummaries: overrides.longTermSummaries ?? state.longTermSummaries,
+    summaryRanges: Object.hasOwn(overrides, 'summaryRanges') ? overrides.summaryRanges : state.summaryRanges ?? null,
     summaryChunkSize: overrides.summaryChunkSize ?? state.summaryChunkSize ?? null,
     summaryQueue: overrides.summaryQueue ?? state.summaryQueue,
     storyQueue: overrides.storyQueue ?? state.storyQueue,

@@ -1,4 +1,4 @@
-import { isTurnMemory, extractTurnSummary, buildTurnSummaryPatch } from '../../../recovered/features/chat/history-policy.js';
+import { extractTurnSummary, buildTurnSummaryPatch, captureMemorySettings } from './history-policy.js';
 
 export async function processAIResponse(input, deps) {
   const state = deps.getState();
@@ -19,13 +19,19 @@ export async function processAIResponse(input, deps) {
   }
 
   const settings = deps.getSmartContextSettings?.();
-  const extracted = !input.forced && isTurnMemory(settings)
-    ? extractTurnSummary(content, settings.turn_summary_tag) : { content, summary: "" };
+  const capture = message.memoryCapture || captureMemorySettings(settings);
+  const extracted = !input.forced && capture.mode === 'turn'
+    ? extractTurnSummary(content, capture.tag) : { content, summary: "" };
   const output = await deps.processOutput(extracted.content, input.messageId);
   if (output === false || !ownsResponse()) return;
-  if (extracted.summary) {
-    const patch = buildTurnSummaryPatch(deps.getState(), input.messageId, extracted.summary);
-    if (patch) deps.setSessionData(patch);
+  // Use the capture settings of the original generation, not a later mode.
+  if (message.role === 'model' && typeof deps.setSessionData === 'function') {
+    const current = deps.getState();
+    const nextMessages = current.messages.map(item => item.id === input.messageId
+      ? { ...item, memoryCapture: { ...capture, completed: true } } : item);
+    const nextState = { ...current, messages: nextMessages };
+    const patch = extracted.summary ? buildTurnSummaryPatch(nextState, input.messageId, extracted.summary) : null;
+    deps.setSessionData(patch || { messages: nextMessages });
   }
   deps.logResponse(content);
   if (!input.forced) deps.playSound('ai');

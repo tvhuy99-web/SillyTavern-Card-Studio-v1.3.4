@@ -76,12 +76,15 @@ await buildConversationPrompt({ state, messages }, {
   getSummarySettings: () => ({ memory_mode: 'turn', turn_history_keep: 5 }),
 });
 assert.equal(args[5], 0);
-assert.deepEqual(args[17], { turnHistoryKeep: 5 });
+assert.equal(args[17].turnHistoryKeep, 5);
+assert.equal(args[17].summaryRanges.length, summaries.length);
+assert.ok(args[17].summaryRanges.every(range => range.kind === 'turn'));
 await buildConversationPrompt({ state, messages }, {
   buildBaseSections: () => ({ baseSections: [] }),
   buildPromptCore: async (...value) => { args = value; return {}; },
   getSummarySettings: () => ({ memory_mode: 'chunk', summarization_chunk_size: 6 }),
 });
 assert.equal(args[5], 6);
-assert.equal(args.length, 17);
+assert.equal(args.length, 18);
+assert.ok(args[17].summaryRanges.every(range => range.kind === 'turn'));
 console.log('Turn memory recent history window and prompt forwarding: OK');

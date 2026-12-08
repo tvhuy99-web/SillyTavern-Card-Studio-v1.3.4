@@ -98,7 +98,7 @@ export function summaryRangesForState(state) {
 export function partitionMemoryHistory(state, settings = {}) {
   const messages = state.messages || [], turns = memoryTurnWindows(messages);
   const records = resolveSummaryRecords(state);
-  const keep = Math.max(1, Math.min(100, Math.floor(Number(settings.turn_history_keep) || 10)));
+  const keep = normalizeTurnHistoryKeep(settings.turn_history_keep);
   const firstRecent = settings.memory_mode === 'turn' ? (turns[Math.max(0, turns.length - keep)]?.start ?? 0) : messages.length;
   const archivedIndices = new Set();
   const covered = new Set();

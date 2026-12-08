@@ -26,6 +26,9 @@ export function createSmartContextSettings(getDependencies) {
         ...settings,
         [field]: value
       };
+      if (field === 'memory_mode' && (settings.memory_mode === 'turn' ? 'turn' : 'chunk') !== value) {
+        nextSettings.memory_epoch = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+      }
       settingsStorage.setItem(smartContextStorageKey, JSON.stringify(nextSettings));
       setSettings(nextSettings);
     };

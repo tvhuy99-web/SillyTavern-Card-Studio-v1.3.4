@@ -1,5 +1,5 @@
 import { modelContextContent } from '../chat/turn-policy.js';
-import { summaryHistoryChunkSize } from '../chat/history-policy.js';
+import { summaryHistoryChunkSize, summaryRangesForState } from '../chat/history-policy.js';
 import {
   assemblePrompt,
   buildBaseSections,
@@ -80,7 +80,7 @@ export async function buildConversationPrompt(input, deps = {}) {
     state.preset,
     state.visualState?.disableInteractiveMode,
     state.persona?.description || '',
-    ...(chunkSize === 0 ? [{ turnHistoryKeep: summarySettings.turn_history_keep }] : []),
+    { turnHistoryKeep: summarySettings.turn_history_keep, summaryRanges: summaryRangesForState(state) },
   );
   const finishedAt = nowMs();
   deps.onTiming?.({

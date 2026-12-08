@@ -1,5 +1,5 @@
-import { partitionTurnMemory } from '../../chat/history-policy.js';
-import { extractStoryContent } from '../../../../m4/features/prompts/story-content.js';
+import { partitionTurnMemory, partitionMemoryHistory } from '../../chat/history-policy.js';
+import { extractStoryContent } from '../story-content.js';
 
 function yieldMacrotask() {
   return new Promise(resolve => setTimeout(resolve, 0));
@@ -36,6 +36,7 @@ export async function buildHistoryContext({
   longTermSummaries,
   summaryChunkSize,
   turnHistoryKeep,
+  summaryRanges,
   contextMode,
   userName,
   characterName,
@@ -46,9 +47,9 @@ export async function buildHistoryContext({
   expandMacros,
   deps,
 }) {
-  const turnMemory = summaryChunkSize === 0
-    ? partitionTurnMemory(historyMessages, longTermSummaries, turnHistoryKeep)
-    : null;
+  const turnMemory = Array.isArray(summaryRanges)
+    ? partitionMemoryHistory({messages:historyMessages, longTermSummaries, summaryRanges}, {memory_mode:summaryChunkSize === 0 ? 'turn' : 'chunk', turn_history_keep:turnHistoryKeep})
+    : summaryChunkSize === 0 ? partitionTurnMemory(historyMessages, longTermSummaries, turnHistoryKeep) : null;
   const promptSummaries = turnMemory ? turnMemory.summaries : longTermSummaries;
   const longTermSummaryText = promptSummaries.length > 0
     ? `${promptSummaries.join('\n\n---\n\n')}`
