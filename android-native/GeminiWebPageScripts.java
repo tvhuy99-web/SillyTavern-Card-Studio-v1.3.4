@@ -5,7 +5,8 @@ final class GeminiWebPageScripts {
     static final String INSTALL = """
         (() => {
           "use strict";
-          if (location.origin !== "https://gemini.google.com" || window.__stsGeminiWeb?.version === 7) return;
+          if (location.origin !== "https://gemini.google.com" || window.__stsGeminiWeb?.version === 8) return;
+          const MAX_INLINE_CHARS=90000;
           const all=(selector,root=document)=>Array.from(root.querySelectorAll(selector));
           const visible=el=>!!(el&&el.isConnected&&el.getClientRects().length&&getComputedStyle(el).visibility!=="hidden");
           const first=selectors=>selectors.map(s=>all(s).find(visible)).find(Boolean)||null;
@@ -95,7 +96,7 @@ final class GeminiWebPageScripts {
             const tid=el.getAttribute("data-test-id")||"";
             if(/^(temporary-chat-button|temp-chat-button|temporary-chat-toggle|temp-chat-toggle)$/.test(tid))return true;
             const ic=iconName(el);
-            if(ic==="chat_dashed"||ic==="incognito")return true;
+            if(ic==="chat_dashed"||ic==="incognito"||ic==="gemini_chat_temp")return true;
             const vals=[el.getAttribute("aria-label"),el.getAttribute("title"),el.getAttribute("mattooltip"),el.getAttribute("data-tooltip"),canonicalLabel(el)].map(fold).filter(Boolean);
             return vals.some(v=>tempNames.test(v)&&!tempExit.test(v));
           });
@@ -134,6 +135,7 @@ final class GeminiWebPageScripts {
           };
           const enabled=el=>visible(el)&&!el.closest("[disabled],[aria-disabled='true']")&&!el.querySelector("[data-mat-icon-name='lock'],mat-icon[fonticon='lock']")&&!all("mat-icon,.google-symbols",el).some(n=>fold(text(n))==="lock")&&!/^(upgrade|nang cap)\\b/.test(fold(label(el)));
           const editor=()=>first(["rich-textarea .ql-editor[contenteditable='true']",".ql-editor[contenteditable='true']","[contenteditable='true'][role='textbox']","textarea"]);
+          const sendButton=()=>first(["button[data-test-id='send-button']","button.send-button",".send-button-container button","button[aria-label='Send message']","button[aria-label='Send']","button[aria-label='Gửi tin nhắn']","button[aria-label='Gửi']"]);
           const stop=()=>first(["button[data-test-id='stop-button']","button.send-button.stop","button[aria-label*='Stop']","button[aria-label*='stop']","button[aria-label*='Dừng']","button[aria-label*='dừng']"]);
           const responses=()=>{
             for(const selector of ["model-response","[data-message-author-role='model']",".model-response-text"]){
@@ -187,6 +189,34 @@ final class GeminiWebPageScripts {
             document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",code:"Escape",bubbles:true}));
             if(picker)first([".cdk-overlay-backdrop"])?.click();picker=null;
           };
+          const setEditorText=(input,value)=>{
+            input.focus();
+            if(input.tagName==="TEXTAREA"||input.tagName==="INPUT"){
+              const proto=input.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
+              Object.getOwnPropertyDescriptor(proto,"value").set.call(input,value);
+            }else{
+              input.replaceChildren(...String(value).split(/\\r?\\n/).map(line=>{const p=document.createElement("p");p.textContent=line;if(!line)p.appendChild(document.createElement("br"));return p;}));
+              input.classList?.remove("ql-blank");
+            }
+            input.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText",data:null}));
+            input.dispatchEvent(new Event("change",{bubbles:true}));
+          };
+          const attachPromptFile=(input,content)=>{
+            try{
+              const file=new File([String(content)],"prompt.txt",{type:"text/plain;charset=utf-8"});
+              const dt=new DataTransfer();
+              dt.items.add(file);
+              input.focus();
+              if(typeof ClipboardEvent==="function"){
+                input.dispatchEvent(new ClipboardEvent("paste",{bubbles:true,cancelable:true,clipboardData:dt}));
+              }
+              const dropTarget=input.closest("input-area-v2,rich-textarea,.input-area-container")||input;
+              if(!all("[class*='file'],[class*='attachment'],uploader-file-preview,file-preview-chip").some(visible)&&typeof DragEvent==="function"){
+                dropTarget.dispatchEvent(new DragEvent("drop",{bubbles:true,cancelable:true,dataTransfer:dt}));
+              }
+              return true;
+            }catch{return false;}
+          };
           const extractThoughts=node=>{
             if(!node)return "";
             const thoughtNodes=all("model-thoughts .markdown,model-thoughts,.thoughts-container .markdown,[data-test-id='thoughts']",node).filter(visible);
@@ -196,7 +226,7 @@ final class GeminiWebPageScripts {
           };
           const modeSatisfied=mode=>currentMode()===mode&&(mode!=="chat"||temporaryActive());
           const api={
-            version:7,state:null,
+            version:8,state:null,
             probe(){return safePage();},
             startTemporary(){
               if(!fresh())return {ok:false,reason:"NOT_FRESH"};
@@ -279,23 +309,31 @@ final class GeminiWebPageScripts {
               if(!fresh()||!modeSatisfied(mode))return {ok:false,reason:"TEMPORARY_OR_MODE_NOT_VERIFIED"};
               if(!verified("model",model)||!verified("thinking",thinking))return {ok:false,reason:"SELECTION_CHANGED"};
               const input=editor();if(!input)return {ok:false,reason:"NO_EDITOR"};
-              api.state={id,mode,model,thinking,submitted:false,cancelled:false,complete:false,raw:"",networkDone:false,error:"",claimed:false,sawBusy:false};
-              input.focus();
-              if(input.tagName==="TEXTAREA"||input.tagName==="INPUT"){
-                const proto=input.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
-                Object.getOwnPropertyDescriptor(proto,"value").set.call(input,prompt);
-              }else{
-                input.replaceChildren(...String(prompt).split(/\\r?\\n/).map(line=>{const p=document.createElement("p");p.textContent=line;if(!line)p.appendChild(document.createElement("br"));return p;}));
-                input.classList?.remove("ql-blank");
+              const rawPrompt=String(prompt??"");
+              api.state={id,mode,model,thinking,submitted:false,cancelled:false,complete:false,raw:"",networkDone:false,error:"",claimed:false,sawBusy:false,attachment:false};
+              if(rawPrompt.length>MAX_INLINE_CHARS){
+                const attached=attachPromptFile(input,rawPrompt);
+                if(attached){
+                  api.state.attachment=true;
+                  setEditorText(input,"Đọc toàn bộ nội dung tệp prompt.txt đính kèm và thực hiện đúng mọi chỉ dẫn bên trong.");
+                  return {ok:true,attachment:true,promptChars:rawPrompt.length};
+                }
               }
-              input.dispatchEvent(new InputEvent("input",{bubbles:true,inputType:"insertText",data:null}));
-              input.dispatchEvent(new Event("change",{bubbles:true}));
-              return {ok:true};
+              setEditorText(input,rawPrompt);
+              return {ok:true,attachment:false,promptChars:rawPrompt.length};
+            },
+            attachmentStatus(id){
+              const s=api.state;
+              if(!s||s.id!==id)return {ready:false,error:"REQUEST_LOST"};
+              const uploading=!!first(["[role='progressbar']","mat-spinner",".mat-mdc-progress-spinner","[aria-label*='Uploading']","[aria-label*='Đang tải lên']"]);
+              const chip=all("uploader-file-preview,file-preview-chip,[data-test-id*='file'],[class*='file-preview'],[class*='attachment-preview']").filter(visible).length;
+              const canSend=enabled(sendButton());
+              return {ready:!uploading&&canSend,uploading,chip,canSend};
             },
             send(id){
               const s=api.state;if(!s||s.id!==id||s.submitted||s.cancelled||!fresh()||!modeSatisfied(s.mode))return {ok:false,reason:"TEMPORARY_OR_MODE_CHANGED"};
               if(!verified("model",s.model)||!verified("thinking",s.thinking))return {ok:false,reason:"SELECTION_CHANGED"};
-              const button=first(["button[data-test-id='send-button']","button.send-button",".send-button-container button","button[aria-label='Send message']","button[aria-label='Send']","button[aria-label='Gửi tin nhắn']","button[aria-label='Gửi']"]);
+              const button=sendButton();
               if(!enabled(button))return {ok:false};
               s.submitted=true;humanClick(button);return {ok:true};
             },
