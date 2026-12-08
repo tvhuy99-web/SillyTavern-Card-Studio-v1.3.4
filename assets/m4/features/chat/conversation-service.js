@@ -48,7 +48,7 @@ export function createConversationService(deps) {
         const isAiStudio = String(label).startsWith('aistudio:');
         const timeoutMs = chunkCount === 0
           ? (isAiStudio ? Math.max(streamFirstChunkTimeoutMs, 320000) : streamFirstChunkTimeoutMs)
-          : (isAiStudio ? Math.max(streamIdleTimeoutMs, 120000) : streamIdleTimeoutMs);
+          : (isAiStudio ? Math.max(streamIdleTimeoutMs, 300000) : streamIdleTimeoutMs);
         let timeoutId;
         let result;
         try {

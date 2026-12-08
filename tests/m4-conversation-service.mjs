@@ -270,6 +270,36 @@ assert.ok(
     String(args[2]).includes('[STREAM]') && String(args[2]).includes('timeout')),
   'stream timeout must be diagnosable from exported logs',
 );
-deps.generationGateway = originalGateway;
+// Check the real watchdog path without waiting five minutes. Only the
+// AI Studio inter-chunk timeout is accelerated; the first-chunk timer and
+// other providers keep their existing values.
+const scheduledTimeouts = [];
+const nativeSetTimeout = globalThis.setTimeout;
+try {
+  globalThis.setTimeout = (callback, delay, ...args) => {
+    scheduledTimeouts.push(delay);
+    return nativeSetTimeout(callback, delay === 300000 ? 1 : delay, ...args);
+  };
+  const aiStudioWatchdog = createConversationService({
+    ...deps,
+    getConnectionSettings: () => ({ source: 'aistudio', aistudio_model: 'gemini-4-neon' }),
+  });
+  const errorsBeforeAiStudio = calls.errors.length;
+  assert.equal(await aiStudioWatchdog.send('AI Studio watchdog input'), false);
+  assert.deepEqual(scheduledTimeouts, [320000, 300000]);
+  assert.equal(state.messages.at(-1).content, 'FIRST');
+  assert.ok(calls.errors.slice(errorsBeforeAiStudio).some(value =>
+    String(value).includes('Luồng aistudio:gemini-4-neon không nhận dữ liệu mới trong 300 giây.')));
+  assert.equal(state.loading, false);
+  assert.equal(controllers.size, 0);
+
+  deps.generationGateway = originalGateway;
+  scheduledTimeouts.length = 0;
+  assert.equal(await createConversationService(deps).send('Gemini watchdog control'), true);
+  assert.deepEqual(scheduledTimeouts, [120000, 30000, 30000]);
+} finally {
+  globalThis.setTimeout = nativeSetTimeout;
+  deps.generationGateway = originalGateway;
+}
 
 console.log('M4 conversation service tests: OK');
