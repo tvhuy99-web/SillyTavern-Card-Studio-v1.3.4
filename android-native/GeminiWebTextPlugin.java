@@ -32,7 +32,7 @@ import java.util.function.Consumer;
 
 @CapacitorPlugin(name = "GeminiWebText")
 public class GeminiWebTextPlugin extends Plugin {
-    private static final long GENERATION_MS = 600_000L, PAGE_MS = 45_000L, PICKER_MS = 12_000L, POLL_MS = 600L, ATTACH_MS = 15_000L;
+    private static final long GENERATION_MS = 600_000L, PAGE_MS = 45_000L, PICKER_MS = 12_000L, POLL_MS = 600L;
     private static final int CHUNK_SIZE = 2000;
     private static final String PREFS_NAME = "gemini_web_page_preferences";
     private static final String PREFS_SHOW_PAGE = "show_gemini_web_page";
@@ -526,36 +526,12 @@ public class GeminiWebTextPlugin extends Plugin {
         eval(j, "prepareBuffered(" + quote(j.id) + "," + quote(j.mode) + "," + quote(j.model) + "," + quote(j.thinking) + ")", prepared -> {
             trace(j, "PREPARE", prepared);
             if (!prepared.optBoolean("ok")) { fail(j, "GEMINI_WEB_INPUT_NOT_READY"); return; }
-            if (prepared.optBoolean("attachment", false)) {
-                waitAttachmentThenSend(j, SystemClock.elapsedRealtime() + ATTACH_MS);
-            } else {
-                later(j, 350, () -> dispatchSend(j));
-            }
-        });
-    }
-
-    private void waitAttachmentThenSend(Job j, long deadline) {
-        if (!owns(j)) return;
-        if (SystemClock.elapsedRealtime() >= deadline) {
-            dispatchSend(j);
-            return;
-        }
-        eval(j, "attachmentStatus(" + quote(j.id) + ")", status -> {
-            trace(j, "ATTACHMENT_WAIT", status);
-            if (status.optBoolean("ready", false)) {
-                later(j, 400, () -> dispatchSend(j));
-            } else {
-                later(j, 400, () -> waitAttachmentThenSend(j, deadline));
-            }
-        });
-    }
-
-    private void dispatchSend(Job j) {
-        eval(j, "send(" + quote(j.id) + ")", sent -> {
-            trace(j, "SEND", sent);
-            if (!sent.optBoolean("ok")) { fail(j, "GEMINI_WEB_SEND_UNCONFIRMED"); return; }
-            j.submitted = true;
-            later(j, POLL_MS, () -> poll(j, SystemClock.elapsedRealtime() + GENERATION_MS));
+            later(j, 350, () -> eval(j, "send(" + quote(j.id) + ")", sent -> {
+                trace(j, "SEND", sent);
+                if (!sent.optBoolean("ok")) { fail(j, "GEMINI_WEB_SEND_UNCONFIRMED"); return; }
+                j.submitted = true;
+                later(j, POLL_MS, () -> poll(j, SystemClock.elapsedRealtime() + GENERATION_MS));
+            }));
         });
     }
 
