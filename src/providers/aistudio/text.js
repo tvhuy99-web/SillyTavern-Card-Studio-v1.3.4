@@ -23,7 +23,7 @@ function resolveThinkingLevel(explicit){
   try{const settings=createConnectionRepository().getSettings();return String(settings.aistudio_thinking||"default");}
   catch{return "default";}
 }
-async function run({ prompt, model, signal, requestId, thinkingLevel, mode = 'chat', requestTimeoutMs = 510000 }) {
+async function run({ prompt, model, signal, requestId, thinkingLevel, mode = 'chat', requestTimeoutMs = 810000 }) {
   if (signal?.aborted) throw new DOMException('Stopped', 'AbortError');
   const cap = bridge();
   const resolvedModel = resolveAiStudioWebModelId(model);
@@ -67,7 +67,7 @@ export function openAiStudioSession() {
   return awaitNativeDeadline(() => bridge().nativePromise(ANDROID_PLUGINS.aiStudio, 'openSession', {}), {timeoutMs:15000});
 }
 
-export function createAiStudioTextProvider({requestTimeoutMs = 510000, listenerTimeoutMs = 10000, cleanupTimeoutMs = 2000} = {}) {
+export function createAiStudioTextProvider({requestTimeoutMs = 810000, listenerTimeoutMs = 10000, cleanupTimeoutMs = 2000} = {}) {
   async function generate({prompt, model, signal, thinkingLevel}) {
     const result = await run({prompt, model, signal, thinkingLevel, mode:'tool', requestId:makeId(), requestTimeoutMs});
     return {response:{text:result.text}, reasoning:result.reasoning||undefined};

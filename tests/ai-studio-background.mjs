@@ -48,3 +48,8 @@ assert.match(native, /NEW_CHAT_CONFIRMED/);
 assert.match(native, /getBoolean\(PREFS_SHOW_PAGE, false\)/);
 assert.match(native, /WEBVIEW_INLINE_VISIBLE/);
 console.log('Android background AI Studio FGS lifecycle regression: OK');
+
+// Both native response polling and the request watchdog use the shared ten-minute budget.
+assert.match(native, /TIMEOUT_MS\s*=\s*600_000L/);
+assert.match(native, /responsePoller\.schedulePoll\(call, TIMEOUT_MS,/);
+assert.match(native, /handler\.postDelayed\(requestWatchdog, TIMEOUT_MS\)/);

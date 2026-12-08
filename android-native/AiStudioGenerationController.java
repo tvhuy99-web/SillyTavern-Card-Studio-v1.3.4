@@ -13,7 +13,7 @@ import org.json.JSONObject;
 import java.util.UUID;
 
 final class AiStudioGenerationController {
-    private static final long TIMEOUT_MS = 300_000L;
+    private static final long TIMEOUT_MS = 600_000L;
 
     private final Handler handler;
     private final AiStudioDiagnostics diagnostics;

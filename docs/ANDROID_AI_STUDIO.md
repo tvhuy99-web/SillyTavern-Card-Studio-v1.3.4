@@ -250,7 +250,11 @@ New behavior:
   seconds of uninterrupted idle**, at least four idle polling samples, and
   3.5 seconds of stable text before finalizing.
 - If busy cannot be detected, conservatively require 15 seconds of stable
-  text and idle; generation timeout is now 300 seconds.
+  text and idle; the Native WebView generation watchdog and response poller
+   now use a 600-second budget. The AI Studio streaming watchdog allows 620
+   seconds for the first event and 600 seconds between events; the JavaScript
+   native-bridge request deadline is 810 seconds. Login/page-readiness and
+   listener-cleanup deadlines are unchanged.
 - The Console includes idle duration, stop button and loading-indicator
   status; errors retain the last observed response state.
 

@@ -28,6 +28,30 @@ const never = () => new Promise(() => {});
   globalThis.Capacitor={getPlatform:()=> 'android',nativePromise(plugin,method,args){calls.push({method,args});return method==='generate'?never():Promise.resolve({});}};
   await assert.rejects(createAiStudioTextProvider({requestTimeoutMs:15}).generate({prompt:'timeout'}),{code:'NATIVE_BRIDGE_TIMEOUT'});
   assert.deepEqual(calls.map(c=>c.method),['generate','cancel']); assert.equal(calls[0].args.requestId,calls[1].args.requestId);
+  // Verify the new default JS deadline and cancellation of the same native
+  // request, without actually waiting 810 seconds.
+  calls.length=0;
+  const nativeSetTimeout=globalThis.setTimeout;
+  const scheduled=[];
+  try {
+    globalThis.setTimeout=(fn,ms,...args)=>{
+      scheduled.push(ms);
+      return nativeSetTimeout(fn,ms===810000?1:ms,...args);
+    };
+    await assert.rejects(createAiStudioTextProvider().generate({prompt:'default timeout'}),{code:'NATIVE_BRIDGE_TIMEOUT'});
+    assert.ok(scheduled.includes(810000));
+    assert.deepEqual(calls.map(c=>c.method),['generate','cancel']);
+    assert.equal(calls[0].args.requestId,calls[1].args.requestId);
+  } finally { globalThis.setTimeout=nativeSetTimeout; }
+  // Stop must still cancel promptly, independent of the longer deadline.
+  calls.length=0;
+  const stop=new AbortController();
+  const running=createAiStudioTextProvider().generate({prompt:'manual stop',signal:stop.signal});
+  await Promise.resolve();
+  stop.abort();
+  await assert.rejects(running,{name:'AbortError'});
+  assert.deepEqual(calls.map(c=>c.method),['generate','cancel']);
+  assert.equal(calls[0].args.requestId,calls[1].args.requestId);
   let removed=0;
   globalThis.Capacitor={getPlatform:()=> 'android',Plugins:{AIStudioText:{addListener(){return {remove(){removed++;return never();}};}}},nativePromise:async()=>({text:'done'})};
   const observed=[];
