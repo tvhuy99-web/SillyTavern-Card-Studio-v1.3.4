@@ -39,7 +39,7 @@ state.setSessionData=patch=>{writes.push(patch);Object.assign(state,patch)};
 const ol=()=>state;ol.getState=()=>state;
 const deps={sessionStore:ol,react:{useCallback:fn=>fn},__stsRuntimeState:{getSessionRevision:()=>revision},getSmartContextSettings:()=>({summarization_chunk_size:1}),dispatchSystemLog:()=>{},generateSummary:()=>new Promise((resolve,reject)=>{pendingResolve=resolve;pendingReject=reject})};
 let hook=useSmartContext(deps);const old=hook.triggerSummarization();await Promise.resolve();assert.equal(state.isSummarizing,true);revision++;state={...state,sessionId:'b',isSummarizing:false,summaryQueue:[],longTermSummaries:[]};const count=writes.length;pendingResolve('stale');await old;assert.equal(writes.length,count);assert.deepEqual(state.longTermSummaries,[]);
-hook=useSmartContext(deps);const current=hook.triggerSummarization();await Promise.resolve();pendingResolve('summary');await current;assert.deepEqual(state.longTermSummaries,['summary']);assert.equal(state.isSummarizing,false);
+hook=useSmartContext(deps);const current=hook.triggerSummarization();await Promise.resolve();pendingResolve('<turn id="1"><Tóm tắt ngắn>• 时间：未明确\n• 地点：未明确\n• 发生的事件：summary</Tóm tắt ngắn></turn>');await current;assert.deepEqual(state.longTermSummaries,['• 时间：未明确\n• 地点：未明确\n• 发生的事件：summary']);assert.equal(state.isSummarizing,false);
 const regenerating=useSmartContext(deps).handleRegenerateSummary(0);await Promise.resolve();revision++;state={...state,sessionId:'b',longTermSummaries:['replacement']};pendingReject(Error('old error'));await regenerating;assert.deepEqual(state.longTermSummaries,['replacement']);
 
 const {createSessionStore}=await import('../src/app/state/session-store.js');
