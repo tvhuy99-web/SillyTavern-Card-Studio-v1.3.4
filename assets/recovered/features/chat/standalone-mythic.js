@@ -1,4 +1,5 @@
 import { awaitAbortable } from '../../../m4/core/async/cancellation.js';
+import { resolveGeminiWebToolRoute } from '../../../m4/providers/common/provider-registry.js';
 
 export function createStandaloneMythic(deps) {
   let active = null;
@@ -20,8 +21,9 @@ export function createStandaloneMythic(deps) {
     try {
       log('state','system','Mythic Engine: Đang kích hoạt Medusa (Standalone/Force)...');
       const settings = deps.readSettings();
-      const provider = settings.source === 'aistudio' ? 'aistudio' : settings.source === 'proxy' || deps.proxyForTools() ? 'proxy' : 'gemini';
-      const model = db.settings?.modelId || (provider === 'aistudio' ? settings.aistudio_tool_model || settings.aistudio_model : provider === 'proxy' ? settings.proxy_tool_model || settings.proxy_model : '') || 'gemini-3.1-flash-lite-preview';
+      const routed=resolveGeminiWebToolRoute(settings);
+      const provider = routed ? 'gemini_web' : settings.source === 'aistudio' ? 'aistudio' : settings.source === 'proxy' || deps.proxyForTools() ? 'proxy' : 'gemini';
+      const model = routed?.model || db.settings?.modelId || (provider === 'aistudio' ? settings.aistudio_tool_model || settings.aistudio_model : provider === 'proxy' ? settings.proxy_tool_model || settings.proxy_model : '') || 'gemini-3.1-flash-lite-preview';
       const prior = state.messages[state.messages.indexOf(message) - 1];
       const transcript = (prior?.role === 'user' ? `User: ${prior.content}\n` : '') + `System/GM: ${content}`;
       const entries = [...(state.card.char_book?.entries || []), ...deps.readLorebooks().flatMap(book => book.book?.entries || [])];

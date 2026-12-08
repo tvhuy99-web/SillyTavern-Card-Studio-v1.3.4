@@ -155,6 +155,7 @@ export const copiedAssets = Object.freeze([
   Object.freeze(['src/features/world-info/smart-scan-service.js', 'assets/m4/features/world-info/smart-scan-service.js']),
   Object.freeze(['src/features/world-info/sticky-compat.js', 'assets/m4/features/world-info/sticky-compat.js']),
   Object.freeze(['src/providers/aistudio/text.js', 'assets/m4/providers/aistudio/text.js']),
+  Object.freeze(['src/providers/gemini-web/text.js', 'assets/m4/providers/gemini-web/text.js']),
   Object.freeze(['src/providers/aistudio/model-catalog.js', 'assets/m4/providers/aistudio/model-catalog.js']),
   Object.freeze(['src/providers/common/connection-repository.js', 'assets/m4/providers/common/connection-repository.js']),
   Object.freeze(['src/providers/common/model-catalog.js', 'assets/m4/providers/common/model-catalog.js']),

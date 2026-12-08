@@ -104,7 +104,7 @@ export function createConversationHook(dependencies) {
       logMythic: diagnostics.logMythic,
       playSound,
       generate: async ({ provider, model, prompt, maxTokens, signal }) => {
-        if (provider === 'aistudio') {
+        if (provider === 'aistudio' || provider === 'gemini_web') {
           return dependencies.__stsAiStudioToolText(prompt, model, signal);
         }
         if (provider === 'proxy') {

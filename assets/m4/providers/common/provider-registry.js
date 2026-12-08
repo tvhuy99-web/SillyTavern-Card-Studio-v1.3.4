@@ -1,6 +1,7 @@
 export const CONNECTION_DEFAULTS = Object.freeze({
   source: 'gemini', aistudio_model: 'default', aistudio_tool_model: 'default',
   aistudio_thinking: 'default', aistudio_tool_thinking: 'default',
+  gemini_web_model: 'auto', gemini_web_tool_model: 'auto', gemini_web_thinking: 'default', gemini_web_tool_thinking: 'default',
   gemini_model: 'gemini-3-flash-preview', openrouter_model: '',
   proxy_model: 'gemini-3.1-pro-preview', proxy_tool_model: 'gemini-3-flash-preview',
   proxy_protocol: 'openai', proxy_profile_id: '', directFetchBypass: true,
@@ -111,6 +112,12 @@ export const BUILTIN_PROVIDER_CONTRACTS = Object.freeze({
       return buildValidationResult(errors);
     },
   }),
+  gemini_web: Object.freeze({
+    id:'gemini_web',modelKey:'gemini_web_model',defaultModel:'auto',
+    capabilities:normalizeProviderCapabilities({streaming:true,cancellation:true,modelCatalog:true,connectionTest:false,customModel:false,toolCalling:false}),
+    testUnavailableReason:'Mở trang Gemini Web để kiểm tra phiên đăng nhập.',
+    validateConfig(config={}) {return buildValidationResult(config.nativeAvailable===false?['Gemini Web chỉ hoạt động trong APK Android.']:[]);},
+  }),
   aistudio: Object.freeze({
     id: 'aistudio',
     modelKey: 'aistudio_model',
@@ -133,6 +140,21 @@ export const BUILTIN_PROVIDER_CONTRACTS = Object.freeze({
     },
   }),
 });
+
+// Keep legacy provider routing unchanged unless Gemini Web participates in
+// the main/auxiliary configuration. Both Gemini Web roles share one catalog.
+export function resolveGeminiWebToolRoute(settings={}) {
+  const auxiliary=settings.aux_use_main===false&&settings.aux_source ? settings.aux_source : settings.source;
+  if(settings.source!=='gemini_web'&&auxiliary!=='gemini_web')return null;
+  switch(auxiliary){
+    case 'gemini_web':return {source:auxiliary,model:settings.gemini_web_tool_model||settings.gemini_web_model||'auto',thinkingLevel:settings.gemini_web_tool_thinking||'default'};
+    case 'aistudio':return {source:auxiliary,model:settings.aistudio_tool_model||settings.aistudio_model||'default',thinkingLevel:settings.aistudio_tool_thinking||'default'};
+    case 'proxy':return {source:auxiliary,model:settings.proxy_tool_model||settings.proxy_model};
+    case 'openrouter':return {source:auxiliary,model:settings.aux_openrouter_model||settings.openrouter_model};
+    case 'gemini':return {source:auxiliary,model:settings.aux_gemini_model||settings.gemini_model};
+    default:throw Error('Nhà cung cấp API phụ không được hỗ trợ.');
+  }
+}
 
 export class UnsupportedProviderError extends Error {
   constructor(id) { super(`Nhà cung cấp AI không được hỗ trợ: ${String(id)}`); this.name = 'UnsupportedProviderError'; }

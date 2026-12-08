@@ -1,5 +1,6 @@
 import { createGeminiGenerationProvider } from '../gemini/generation.js';
 import { createAiStudioTextProvider } from '../aistudio/text.js';
+import { createGeminiWebTextProvider } from '../gemini-web/text.js';
 import { createOpenRouterGenerationProvider } from '../openrouter/generation.js';
 import { createProxyGenerationProvider } from '../proxy/generation.js';
 import {
@@ -37,12 +38,14 @@ export function createGenerationGateway(deps) {
     { ...BUILTIN_PROVIDER_CONTRACTS.proxy, adapter: proxy },
 
     { ...BUILTIN_PROVIDER_CONTRACTS.aistudio, adapter: aistudio },
+    { ...BUILTIN_PROVIDER_CONTRACTS.gemini_web, adapter: createGeminiWebTextProvider() },
     ...(deps.extraProviders || []),
   ]);
   function resolve(options) {
     const settings = deps.getConnectionSettings();
     const { entry, model } = registry.resolve(settings, options.source, options.model);
-    return { entry, args: { ...options, model, preset: options.preset ?? {} } };
+    const thinkingLevel=entry.id==='gemini_web'?(options.thinkingLevel||settings.gemini_web_thinking||'default'):options.thinkingLevel;
+    return { entry, args: { ...options, model, thinkingLevel, preset: options.preset ?? {} } };
   }
   async function generateOnce(options) {
     const { entry, args } = resolve(options);

@@ -45,7 +45,7 @@ export function createConversationService(deps) {
     try {
       while (!controller.signal.aborted) {
 
-        const isAiStudio = String(label).startsWith('aistudio:');
+        const isAiStudio = /^(aistudio|gemini_web):/.test(String(label));
         const timeoutMs = chunkCount === 0
           ? (isAiStudio ? Math.max(streamFirstChunkTimeoutMs, 620000) : streamFirstChunkTimeoutMs)
           : (isAiStudio ? Math.max(streamIdleTimeoutMs, 600000) : streamIdleTimeoutMs);
@@ -273,7 +273,7 @@ export function createConversationService(deps) {
     let content = '';
 
     const connectionSource = deps.getConnectionSettings?.()?.source;
-    if (state.preset.stream_response || connectionSource === 'aistudio') {
+    if (state.preset.stream_response || ['aistudio','gemini_web'].includes(connectionSource)) {
       const stream = deps.generationGateway.stream({
         prompt, preset: state.preset, signal: controller.signal,
       });
@@ -285,7 +285,7 @@ export function createConversationService(deps) {
           ? connection.gemini_model
           : source === 'proxy'
             ? connection.proxy_model
-            : source === 'aistudio' ? connection.aistudio_model : connection.openrouter_model;
+            : source === 'aistudio' ? connection.aistudio_model : source === 'gemini_web' ? connection.gemini_web_model : connection.openrouter_model;
         for await (const chunk of watchStream(
           stream,
           controller,

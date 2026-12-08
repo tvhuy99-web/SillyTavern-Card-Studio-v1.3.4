@@ -1,6 +1,7 @@
 import { createConnectionRepository } from '../../../m4/providers/common/connection-repository.js';
 import { createModelCatalog } from '../../../m4/providers/common/model-catalog.js';
 import { createGenerationGateway } from '../../../m4/providers/common/generation-gateway.js';
+import { resolveGeminiWebToolRoute } from '../../../m4/providers/common/provider-registry.js';
 
 export function normalizeProxyUrl(url) {
   let base = url.trim().replace(/\/$/, '');
@@ -42,6 +43,7 @@ export function createHostConnectionServices({ proxyPersistence, request, host =
 
     switch (settings.source) {
       case 'aistudio': return settings.aistudio_model || 'gemini-2.5-flash';
+      case 'gemini_web': return settings.gemini_web_model || 'auto';
       case 'openrouter': return settings.openrouter_model || 'google/gemini-pro-1.5';
       case 'proxy': return settings.proxy_model || 'gemini-3.1-pro-preview';
       default: return settings.gemini_model || 'gemini-3-flash-preview';
@@ -71,11 +73,24 @@ export async function readResponseError(response, label) {
 export function createHostGenerationBindings({ connectionServices, request, addNetworkLog, createGeminiClient, buildGeminiRequest, safetySettings }) {
   const { readSettings, getProxyUrl, getProxyPassword, getProxyLegacyMode, getProxyProtocol, readOpenRouterHeaders } = connectionServices;
   const gateway = createGenerationGateway({ getConnectionSettings: connectionServices.readEffectiveSettings || readSettings, request, addNetworkLog, getOpenRouterHeaders: key => ({ ...readOpenRouterHeaders(), 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) }), readResponseError, normalizeProxyUrl, getProxyUrl, getProxyPassword, getProxyLegacyMode, getProxyProtocol, createGeminiClient, buildGeminiRequest, safetySettings });
-  const thinkingLevel = () => readSettings().aistudio_thinking || 'default';
+  const thinkingLevel = source => (source||readSettings().source)==='gemini_web' ? readSettings().gemini_web_thinking||'default' : readSettings().aistudio_thinking || 'default';
+  async function routedToolText(prompt,signal) {
+    const settings=connectionServices.readEffectiveSettings?.()||readSettings();
+    const route=resolveGeminiWebToolRoute(settings);
+    if(!route)return null;
+    if(route.source==='proxy'&&settings.aux_profile_id){
+      const profile=connectionServices.readProfiles().find(item=>item.id===settings.aux_profile_id);
+      if(!profile)throw Error('Cấu hình Proxy phụ không còn tồn tại.');
+      route.model=profile.toolModel||route.model;
+      route.proxyConfig={url:profile.url,password:profile.password,protocol:profile.protocol,legacyMode:profile.legacyMode};
+    }
+    return String((await gateway.generateOnce({...route,prompt,signal,purpose:'tool',preset:{temp:.1,max_tokens:16384}})).response.text||'');
+  }
   return Object.freeze({ gateway,
-    async generateOnce(prompt, preset, model, source, proxyConfig, signal) { return gateway.generateOnce({ prompt, preset, model, source, proxyConfig, signal, thinkingLevel: thinkingLevel() }); },
-    async *stream(prompt, preset, signal, model, source, proxyConfig) { yield* gateway.stream({ prompt, preset, signal, model, source, proxyConfig, thinkingLevel: thinkingLevel() }); },
-    async aiStudioToolText(prompt, model, signal) { const result = await gateway.generateOnce({ prompt, model, source: 'aistudio', signal, thinkingLevel: readSettings().aistudio_tool_thinking || 'default' }); return String(result?.response?.text || ''); },
-    async proxyToolText(prompt, model, protocol, _unused, maxTokens = 16384, signal) { return (await gateway.generateOnce({ source: 'proxy', model, prompt, signal, preset: { temp: .1, max_tokens: maxTokens }, proxyConfig: { protocol: getProxyProtocol?.() ?? protocol } })).response.text; },
+    async generateOnce(prompt, preset, model, source, proxyConfig, signal) { return gateway.generateOnce({ prompt, preset, model, source, proxyConfig, signal, thinkingLevel: thinkingLevel(source) }); },
+    async *stream(prompt, preset, signal, model, source, proxyConfig) { yield* gateway.stream({ prompt, preset, signal, model, source, proxyConfig, thinkingLevel: thinkingLevel(source) }); },
+    routedToolText,
+    async aiStudioToolText(prompt, model, signal) { const routed=await routedToolText(prompt,signal);if(routed!==null)return routed;const result = await gateway.generateOnce({ prompt, model, source: 'aistudio', signal, thinkingLevel: readSettings().aistudio_tool_thinking || 'default' }); return String(result?.response?.text || ''); },
+    async proxyToolText(prompt, model, protocol, _unused, maxTokens = 16384, signal) { const routed=await routedToolText(prompt,signal);if(routed!==null)return routed;return (await gateway.generateOnce({ source: 'proxy', model, prompt, signal, preset: { temp: .1, max_tokens: maxTokens }, proxyConfig: { protocol: getProxyProtocol?.() ?? protocol } })).response.text; },
   });
 }

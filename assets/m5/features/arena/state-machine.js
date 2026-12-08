@@ -64,7 +64,7 @@ function mainModel(connection) {
     ? connection.gemini_model
     : connection.source === 'proxy'
       ? connection.proxy_model
-      : connection.source === 'aistudio' ? connection.aistudio_model : connection.openrouter_model;
+      : connection.source === 'aistudio' ? connection.aistudio_model : connection.source === 'gemini_web' ? connection.gemini_web_model : connection.openrouter_model;
 }
 
 export function prepareRetry(arena, sideName, connection, arenaSettings = {}) {

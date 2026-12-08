@@ -34,7 +34,7 @@ export function composeConnections(ctx) {
   var fetchProxyModels=__stsHostConnections.loadProxyModels;
   var createActiveGeminiClient = () => createGeminiClient({ GoogleGenAI: GoogleGenAI, getApiKey: nextGeminiKey });
   var buildActiveGeminiRequest = (prompt, preset, safetySettings) => buildGeminiRequest(prompt, preset, safetySettings, { thinkingLevel: ThinkingLevel.HIGH });
-  var generateGeminiToolText = async (model, prompt, preset, safetySettings = [], signal) => ({ text: (await ctx.__stsGenerationGateway.generateOnce({ source: "gemini", model: model || preset.model || DEFAULT_GEMINI_MODEL, prompt, preset, safetySettings, signal })).response.text });
+  var generateGeminiToolText = async (model, prompt, preset, safetySettings = [], signal) => {const routed=await ctx.__stsHostGeneration.routedToolText(prompt,signal);return {text:routed!==null?routed:(await ctx.__stsGenerationGateway.generateOnce({source:'gemini',model:model||preset.model||DEFAULT_GEMINI_MODEL,prompt,preset,safetySettings,signal})).response.text};};
   var characterDialogueSafetySettings = DEFAULT_GEMINI_SAFETY_SETTINGS;
   var __stsEmbeddingService=__stsCreateEmbeddingService({getSettings:getSmartScanSettings,getGeminiApiKey:nextGeminiKey,hasGeminiApiKey:()=>{let settings=getGeminiSettings();return!settings.useDefault&&Array.isArray(settings.keys)&&settings.keys.some(key=>String(key).trim())},createGeminiClient:apiKey=>new GoogleGenAI({apiKey:apiKey}),addNetworkLog:entry=>ctx.sessionStore.getState().addNetworkLog(entry)});
   var loadEmbeddingIndex=(characterId,providerId)=>__stsEmbeddingService.loadIndex(characterId,providerId);
