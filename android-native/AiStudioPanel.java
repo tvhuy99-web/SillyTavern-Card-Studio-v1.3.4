@@ -12,13 +12,18 @@ final class AiStudioPanel {
     private final Activity activity;
     private final WebView sessionWebView;
     private final Runnable onHide;
+    private final String hideLabel;
     private FrameLayout offscreenHost;
     private Button hidePanelButton;
 
     AiStudioPanel(Activity activity, WebView view, Runnable onHide) {
+        this(activity, view, onHide, "Ẩn AI Studio");
+    }
+    AiStudioPanel(Activity activity, WebView view, Runnable onHide, String hideLabel) {
         this.activity = activity;
         sessionWebView = view;
         this.onHide = onHide;
+        this.hideLabel = hideLabel;
     }
     boolean attach() {
         FrameLayout root = activity.findViewById(android.R.id.content);
@@ -31,7 +36,7 @@ final class AiStudioPanel {
             FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,height,Gravity.TOP);
             root.addView(offscreenHost,0,p);
             hidePanelButton = new Button(activity);
-            hidePanelButton.setText("Ẩn AI Studio");
+            hidePanelButton.setText(hideLabel);
             hidePanelButton.setTextSize(12f);
             hidePanelButton.setAllCaps(false);
             hidePanelButton.setOnClickListener(v -> onHide.run());
