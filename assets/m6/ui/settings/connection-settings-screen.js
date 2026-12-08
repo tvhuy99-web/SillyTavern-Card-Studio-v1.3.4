@@ -152,7 +152,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
         if (activeProvider === 'gemini') return settings.aux_gemini_model || settings.gemini_model || '';
         if (activeProvider === 'openrouter') return settings.aux_openrouter_model || settings.openrouter_model || '';
         if (activeProvider === 'proxy') return settings.proxy_tool_model || settings.proxy_model || '';
-        if(activeProvider==='gemini_web')return settings.gemini_web_tool_model||settings.gemini_web_model||'auto';
+        if(activeProvider==='gemini_web')return settings.gemini_web_tool_model||'auto';
         return settings.aistudio_tool_model || settings.aistudio_model || '';
       }
       if (activeProvider === 'gemini') return settings.gemini_model || '';

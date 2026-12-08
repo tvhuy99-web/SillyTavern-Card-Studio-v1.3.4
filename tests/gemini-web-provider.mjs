@@ -67,6 +67,7 @@ await assert.rejects(createGeminiWebTextProvider({host:{}}).generate({prompt:'no
 pending=false;
 const settings={...CONNECTION_DEFAULTS,source:'gemini_web',gemini_web_model:'gemini-pro',gemini_web_tool_model:'gemini-fast',gemini_web_thinking:'high',gemini_web_tool_thinking:'low',gemini_web_mode:'task',gemini_web_tool_mode:'chat'};
 assert.deepEqual(resolveGeminiWebToolRoute(settings),{source:'gemini_web',model:'gemini-fast',thinkingLevel:'low',webMode:'chat'});
+assert.equal(resolveGeminiWebToolRoute({...settings,gemini_web_tool_model:undefined}).model,'auto','missing aux model must not inherit another website mode');
 assert.equal(resolveGeminiWebToolRoute({...settings,source:'gemini'}),null);
 assert.equal(resolveGeminiWebToolRoute({...settings,source:'gemini',aux_use_main:false,aux_source:'gemini_web'}).model,'gemini-fast');
 assert.equal(resolveGeminiWebToolRoute({...settings,aux_use_main:false,aux_source:'aistudio'}).source,'aistudio');

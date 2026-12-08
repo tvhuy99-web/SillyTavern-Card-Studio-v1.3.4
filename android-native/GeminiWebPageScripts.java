@@ -36,14 +36,16 @@ final class GeminiWebPageScripts {
           const aliases=el=>[slug(legacyLabel(el)),slug(canonicalLabel(el)),slug(el?.getAttribute("aria-label"))].filter(Boolean);
           const marker=el=>!!(el&&(el.checked===true||["aria-selected","aria-checked","aria-pressed","data-selected","data-active"].some(name=>el.getAttribute(name)==="true")||["true","page"].includes(el.getAttribute("aria-current"))||el.getAttribute("data-state")==="active"||el.classList.contains("selected")||el.classList.contains("active")||el.classList.contains("mat-button-toggle-checked")||el.querySelector("[aria-checked='true'],[aria-selected='true'],[data-mat-icon-name='check'],mat-icon[fonticon='check'],[aria-label='Selected'],[aria-label='Đã chọn']")||all(icons,el).some(icon=>["check","check_small","done"].includes(fold(text(icon))))));
           const modeOf=el=>{
-            const values=[el?.getAttribute("data-mode"),el?.getAttribute("value"),el?.getAttribute("aria-label"),canonicalLabel(el)].map(fold);
+            const values=[el?.getAttribute("data-mode"),el?.getAttribute("value"),el?.getAttribute("aria-label"),canonicalLabel(el)].map(fold).map(v=>v.replace(/[,;:]?\\s+(selected|active|da chon|dang chon)$/,''));
             if(values.some(v=>/^(tasks?|task mode|work|work mode|nhiem vu|che do nhiem vu|cong viec|che do cong viec)$/.test(v)))return "task";
             if(values.some(v=>/^(chat|chat mode|tro chuyen|che do tro chuyen)$/.test(v)))return "chat";
             return "";
           };
           const modeControls=()=>all("button,[role='tab'],[role='radio'],[role='switch'],[role='button'],mat-button-toggle,[data-mode]").filter(el=>visible(el)&&modeOf(el)&&!el.closest("nav,aside,[role='navigation'],[role='menu'],.cdk-overlay-pane"));
+          let modeControlsSeen=false;
           const currentMode=()=>{
             const controls=modeControls();
+            if(controls.length)modeControlsSeen=true;
             const marked=[...new Set(controls.filter(marker).map(modeOf))];
             if(marked.length===1)return marked[0];
             const explicitTaskOff=controls.filter(el=>modeOf(el)==="task"&&(el.getAttribute("aria-pressed")==="false"||el.getAttribute("aria-checked")==="false"));
@@ -54,12 +56,12 @@ final class GeminiWebPageScripts {
             if(/^(task|tasks|work|nhiem vu|cong viec)$/.test(value))return "task";
             if(/^(chat|tro chuyen)$/.test(value))return "chat";
             // Accounts on the old single-mode UI do not expose the task switch.
-            if(!controls.length&&editor()&&temporaryActive()&&!first(["[data-test-id*='task-mode']","[data-test-id*='work-mode']"]))return "chat";
+            if(!modeControlsSeen&&!controls.length&&editor()&&temporaryActive()&&!first(["[data-test-id*='task-mode']","[data-test-id*='work-mode']"]))return "chat";
             return "";
           };
           const tempNames=/^(temporary chat|start (a )?temporary chat|new temporary chat|cuoc tro chuyen tam thoi|bat dau (cuoc )?tro chuyen tam thoi|tro chuyen tam thoi)(\\s*[\\u2026.]*)$/;
           const tempExit=/^(exit|leave|turn off|end|close) temporary chat$|^(thoat|roi|tat|ket thuc|dong) (cuoc )?tro chuyen tam thoi$/;
-          const tempButtons=()=>all("button,[role='button'],a").filter(el=>visible(el)&&[el.getAttribute("aria-label"),el.getAttribute("title"),canonicalLabel(el)].some(v=>tempNames.test(fold(v))));
+          const tempButtons=()=>all("button,[role='button'],a").filter(el=>visible(el)&&([el.getAttribute("aria-label"),el.getAttribute("title"),canonicalLabel(el)].some(v=>tempNames.test(fold(v)))||/^(temporary-chat-button|temp-chat-button|temporary-chat-toggle)$/.test(el.getAttribute('data-test-id')||'')));
           function temporaryActive(){
             if(tempButtons().some(el=>["aria-selected","aria-checked","aria-pressed","data-selected","data-active"].some(name=>el.getAttribute(name)==="true")||el.getAttribute("data-state")==="active"))return true;
             const indicators=all("h1,h2,[role='heading'],[data-test-id='temporary-chat-indicator'],[data-test-id='temporary-chat-banner'],[data-test-id='temporary-chat-header'],[data-test-id='temporary-chat-status']").filter(visible);
