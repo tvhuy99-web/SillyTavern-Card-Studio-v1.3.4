@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { createGeminiWebTextProvider, createGeminiWebCatalog, normalizeGeminiWebCatalog } from '../src/providers/gemini-web/text.js';
+import { createGeminiWebTextProvider, createGeminiWebCatalog, normalizeGeminiWebCatalog, getGeminiWebDiagnostics, formatGeminiWebDiagnostics } from '../src/providers/gemini-web/text.js';
 import { CONNECTION_DEFAULTS, resolveGeminiWebToolRoute } from '../src/providers/common/provider-registry.js';
 import { createGenerationGateway } from '../src/providers/common/generation-gateway.js';
 import { createHostGenerationBindings } from '../src/providers/common/host-provider-bindings.js';
@@ -16,7 +16,8 @@ const host={localStorage:storage,Capacitor:{getPlatform:()=> 'android',Plugins:{
 }},nativePromise(plugin,method,args){
   assert.equal(plugin,'GeminiWebText');
   calls.push({method,args});
-  if(method==='listModels')return Promise.resolve({models});
+  if(method==='listModels')return Promise.resolve({models:args.webMode==='task'?[{id:'gemini-task-pro',name:'Task Pro'}]:models,webMode:args.webMode,temporary:true});
+  if(method==='getDiagnostics')return Promise.resolve({entries:[{stage:'MODEL_VERIFY',requestId:args.requestId,detail:{ok:false}}]});
   if(method==='cancel')return Promise.resolve({});
   if(method==='generate')return pending?new Promise(resolve=>{resolveGeneration=resolve;}):Promise.resolve({text:'answer'});
   throw Error(method);
@@ -26,11 +27,17 @@ assert.deepEqual(catalog.read(),[]);
 await Promise.all([catalog.load(),catalog.load()]);
 assert.deepEqual(catalog.read(),models);
 assert.equal(calls.filter(c=>c.method==='listModels').length,1);
+await catalog.load('task');
+assert.deepEqual(catalog.read('task'),[{id:'gemini-task-pro',name:'Task Pro'}]);
+assert.deepEqual(catalog.read('chat'),models);
+assert.match(formatGeminiWebDiagnostics(await getGeminiWebDiagnostics(host,'test-id')),/MODEL_VERIFY/);
+catalog.clear('task');assert.deepEqual(catalog.read('task'),[]);assert.deepEqual(catalog.read('chat'),models);
 catalog.clear();assert.deepEqual(catalog.read(),[]);
 const adapter=createGeminiWebTextProvider({host,requestTimeoutMs:1000});
-assert.deepEqual(await adapter.generate({prompt:'chat',model:'gemini-pro',thinkingLevel:'high'}),{response:{text:'answer'}});
+assert.deepEqual(await adapter.generate({prompt:'chat',model:'gemini-pro',thinkingLevel:'high',webMode:'task'}),{response:{text:'answer'}});
 assert.equal(calls.at(-1).args.model,'gemini-pro');
 assert.equal(calls.at(-1).args.thinkingLevel,'high');
+assert.equal(calls.at(-1).args.webMode,'task');
 pending=true;
 const iterator=adapter.stream({prompt:'stream',model:'gemini-fast'});
 const first=iterator.next();
@@ -58,8 +65,8 @@ await assert.rejects(quickTimeout.generate({prompt:'timeout'}),{code:'NATIVE_BRI
 assert.equal(calls.at(-1).method,'cancel');
 await assert.rejects(createGeminiWebTextProvider({host:{}}).generate({prompt:'not native'}),/APK Android/);
 pending=false;
-const settings={...CONNECTION_DEFAULTS,source:'gemini_web',gemini_web_model:'gemini-pro',gemini_web_tool_model:'gemini-fast',gemini_web_thinking:'high',gemini_web_tool_thinking:'low'};
-assert.deepEqual(resolveGeminiWebToolRoute(settings),{source:'gemini_web',model:'gemini-fast',thinkingLevel:'low'});
+const settings={...CONNECTION_DEFAULTS,source:'gemini_web',gemini_web_model:'gemini-pro',gemini_web_tool_model:'gemini-fast',gemini_web_thinking:'high',gemini_web_tool_thinking:'low',gemini_web_mode:'task',gemini_web_tool_mode:'chat'};
+assert.deepEqual(resolveGeminiWebToolRoute(settings),{source:'gemini_web',model:'gemini-fast',thinkingLevel:'low',webMode:'chat'});
 assert.equal(resolveGeminiWebToolRoute({...settings,source:'gemini'}),null);
 assert.equal(resolveGeminiWebToolRoute({...settings,source:'gemini',aux_use_main:false,aux_source:'gemini_web'}).model,'gemini-fast');
 assert.equal(resolveGeminiWebToolRoute({...settings,aux_use_main:false,aux_source:'aistudio'}).source,'aistudio');
@@ -70,10 +77,12 @@ try{
   await gateway.generateOnce({prompt:'main'});
   assert.equal(calls.at(-1).args.model,'gemini-pro');
   assert.equal(calls.at(-1).args.thinkingLevel,'high');
+  assert.equal(calls.at(-1).args.webMode,'task');
   const bindings=createHostGenerationBindings({connectionServices:{readSettings:()=>settings},request:deps.request,createGeminiClient:deps.createGeminiClient});
   assert.equal(await bindings.routedToolText('summary'),'answer');
   assert.equal(calls.at(-1).args.model,'gemini-fast');
   assert.equal(calls.at(-1).args.thinkingLevel,'low');
+  assert.equal(calls.at(-1).args.webMode,'chat');
   assert.equal(await bindings.aiStudioToolText('other work','ignored'),'answer');
   assert.equal(calls.at(-1).args.model,'gemini-fast');
 }finally{globalThis.Capacitor=prior;}

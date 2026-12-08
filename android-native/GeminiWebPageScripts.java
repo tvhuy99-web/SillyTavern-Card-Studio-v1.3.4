@@ -34,7 +34,7 @@ final class GeminiWebPageScripts {
           };
           const canonicalLabel=el=>label(el).replace(/(?:\\s+|^)(arrow_drop_down|arrow_drop_up|expand_more|expand_less|check_small|check|done)\\s*$/i,"").trim();
           const aliases=el=>[slug(legacyLabel(el)),slug(canonicalLabel(el)),slug(el?.getAttribute("aria-label"))].filter(Boolean);
-          const marker=el=>!!(el&&(el.checked===true||["aria-selected","aria-checked","aria-pressed","data-selected","data-active"].some(name=>el.getAttribute(name)==="true")||el.getAttribute("aria-current")==="true"||el.classList.contains("selected")||el.classList.contains("active")||el.classList.contains("mat-button-toggle-checked")||el.querySelector("[aria-checked='true'],[aria-selected='true'],[data-mat-icon-name='check'],mat-icon[fonticon='check'],[aria-label='Selected'],[aria-label='Đã chọn']")||all(icons,el).some(icon=>["check","check_small","done"].includes(fold(text(icon))))));
+          const marker=el=>!!(el&&(el.checked===true||["aria-selected","aria-checked","aria-pressed","data-selected","data-active"].some(name=>el.getAttribute(name)==="true")||["true","page"].includes(el.getAttribute("aria-current"))||el.getAttribute("data-state")==="active"||el.classList.contains("selected")||el.classList.contains("active")||el.classList.contains("mat-button-toggle-checked")||el.querySelector("[aria-checked='true'],[aria-selected='true'],[data-mat-icon-name='check'],mat-icon[fonticon='check'],[aria-label='Selected'],[aria-label='Đã chọn']")||all(icons,el).some(icon=>["check","check_small","done"].includes(fold(text(icon))))));
           const modeOf=el=>{
             const values=[el?.getAttribute("data-mode"),el?.getAttribute("value"),el?.getAttribute("aria-label"),canonicalLabel(el)].map(fold);
             if(values.some(v=>/^(tasks?|task mode|work|work mode|nhiem vu|che do nhiem vu|cong viec|che do cong viec)$/.test(v)))return "task";
@@ -46,6 +46,8 @@ final class GeminiWebPageScripts {
             const controls=modeControls();
             const marked=[...new Set(controls.filter(marker).map(modeOf))];
             if(marked.length===1)return marked[0];
+            const explicitTaskOff=controls.filter(el=>modeOf(el)==="task"&&(el.getAttribute("aria-pressed")==="false"||el.getAttribute("aria-checked")==="false"));
+            if(!marked.length&&explicitTaskOff.length===1)return "chat";
             // Explicit mode indicators from the composer, not the mere presence of a menu item.
             const indicator=first(["[data-current-mode]","[data-active-mode]","[data-test-id='current-mode']"]);
             const value=fold(indicator?.getAttribute("data-current-mode")||indicator?.getAttribute("data-active-mode")||label(indicator));
@@ -59,7 +61,7 @@ final class GeminiWebPageScripts {
           const tempExit=/^(exit|leave|turn off|end|close) temporary chat$|^(thoat|roi|tat|ket thuc|dong) (cuoc )?tro chuyen tam thoi$/;
           const tempButtons=()=>all("button,[role='button'],a").filter(el=>visible(el)&&[el.getAttribute("aria-label"),el.getAttribute("title"),canonicalLabel(el)].some(v=>tempNames.test(fold(v))));
           function temporaryActive(){
-            if(tempButtons().some(marker))return true;
+            if(tempButtons().some(el=>["aria-selected","aria-checked","aria-pressed","data-selected","data-active"].some(name=>el.getAttribute(name)==="true")||el.getAttribute("data-state")==="active"))return true;
             const indicators=all("h1,h2,[role='heading'],[data-test-id='temporary-chat-indicator'],[data-test-id='temporary-chat-banner'],[data-test-id='temporary-chat-header'],[data-test-id='temporary-chat-status']").filter(visible);
             if(indicators.some(el=>!el.closest("button,[role='button'],[role='tooltip'],[role='dialog']")&&tempNames.test(fold(label(el)))))return true;
             return all("button,[role='button']").some(el=>visible(el)&&[el.getAttribute("aria-label"),el.getAttribute("title")].some(v=>tempExit.test(fold(v))));
@@ -211,9 +213,10 @@ final class GeminiWebPageScripts {
                 rendered=text(copy);
               }
               const actions=!!last&&all("button[data-test-id*='copy'],button[aria-label*='Copy'],button[aria-label*='Sao chép'],button[data-test-id='thumb-up-button'],button[aria-label*='Good response'],button[aria-label*='Câu trả lời hay']",last).some(visible);
-              const networkComplete=s.networkDone&&!!s.raw;
+              // Task mode may have intermediate network replies before the actual task completes.
+              const networkComplete=s.mode==="chat"&&s.networkDone&&!!s.raw;
               const domComplete=!!(rendered&&s.sawBusy&&actions&&!generating);
-              return {id,text:networkComplete?s.raw:domComplete?rendered:s.raw||rendered,busy:generating,done:networkComplete||domComplete,error:s.error,cancelled:s.cancelled};
+              return {id,text:networkComplete?s.raw:domComplete?rendered:s.mode==="task"?rendered:s.raw||rendered,busy:generating,done:networkComplete||domComplete,networkDone:s.networkDone,domDone:domComplete,error:s.error,cancelled:s.cancelled};
             },
             complete(id){if(api.state?.id===id)api.state.complete=true;},
             cancel(id){const s=api.state;if(s?.id!==id)return false;s.cancelled=true;stop()?.click();try{s.xhr?.abort();}catch{}return true;}

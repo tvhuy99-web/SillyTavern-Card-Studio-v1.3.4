@@ -10,6 +10,9 @@ const dist=resolve(root,process.env.APP_DIST || 'dist'), fixtures=resolve(root,'
 const browser=process.env.CHROME_BIN||['chromium','chromium-browser','google-chrome','google-chrome-stable'].find(cmd=>spawnSync(cmd,['--version'],{stdio:'ignore'}).status===0);
 if(!browser) throw Error('Chromium/Chrome required; set CHROME_BIN.');
 const serve=await createStaticHandler(dist);
+// Use the exact Java WebView script on a local browser fixture, without a Google account or network calls.
+const nativeSource=await readFile(join(root,'android-native/GeminiWebPageScripts.java'),'utf8');
+const nativeScript=nativeSource.split('static final String INSTALL = """\n')[1].split('\n        """;')[0].split('\n').map(line=>line.slice(8)).join('\n').replace(/\\\\/g,'\\');
 const profile=await mkdtemp(join(tmpdir(),'stcs-app-browser-'));
 let settle;const result=new Promise(resolve=>settle=resolve);
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.woff2':'font/woff2'};
@@ -21,6 +24,7 @@ const server=createServer(async(req,res)=>{
     }
     if(req.method!=='GET'){res.writeHead(405).end();return;}
     const path=new URL(req.url,'http://localhost').pathname;
+    if(path==='/__tests/gemini-web-install.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(nativeScript);return;}
     if(!path.startsWith('/__tests/'))return serve(req,res);
     const base=fixtures;
     const file=resolve(base,'.'+path.slice('/__tests'.length));

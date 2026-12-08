@@ -261,12 +261,12 @@ public class GeminiWebTextPlugin extends Plugin {
             trace(j,"CATALOG_OPTIONS",details);
             int next=models.length()>0&&signature.equals(previous)?stable+1:0;
             if(next>=2){
-                eval(j,"probe()",probe->{
+                eval(j,"close()",ignored->later(j,300,()->eval(j,"probe()",probe->{
                     trace(j,"CATALOG_MODE_CONFIRM",probe);
                     if(!probe.optBoolean("temporary")||!j.mode.equals(probe.optString("mode"))){fail(j,"GEMINI_WEB_MODE_CHANGED");return;}
                     JSObject result=new JSObject();result.put("models",models);result.put("webMode",j.mode);result.put("temporary",true);
-                    eval(j,"close()",ignored->success(j,result));
-                });
+                    success(j,result);
+                })));
             }else later(j,250,()->catalogPoll(j,deadline,signature,next));
         });
     }
@@ -342,6 +342,8 @@ public class GeminiWebTextPlugin extends Plugin {
         if(!owns(j))return;
         if(SystemClock.elapsedRealtime()>=deadline){fail(j,"GEMINI_WEB_TIMEOUT: Gemini chưa hoàn tất phản hồi.");return;}
         eval(j,"poll("+quote(j.id)+")",result->{
+            JSONObject status=new JSONObject();try{status.put("busy",result.optBoolean("busy"));status.put("done",result.optBoolean("done"));status.put("networkDone",result.optBoolean("networkDone"));status.put("domDone",result.optBoolean("domDone"));status.put("responseSeen",!result.optString("text","").isBlank());status.put("error",result.optString("error",""));}catch(Exception ignored){}
+            trace(j,"POLL_STATUS",status);
             if(!j.id.equals(result.optString("id"))||result.optBoolean("cancelled")||!result.optString("error").isEmpty()){
                 fail(j,"GEMINI_WEB_RESPONSE_INTERRUPTED");return;
             }
