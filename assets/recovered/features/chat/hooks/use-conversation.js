@@ -1,4 +1,5 @@
 import { useSessionView } from './session-view.js';
+import { invalidateHistorySummaries } from '../history-policy.js';
 import { createStandaloneMythic } from '../standalone-mythic.js';
 import { useResponsePipeline } from './use-response-pipeline.js';
 import { useSmartScan } from './use-smart-scan.js';
@@ -182,10 +183,14 @@ export function createConversationHook(dependencies) {
 
       const selectedContent = arenaDecision.content;
       const selectedModelName = arenaDecision.name;
-      chatStore.updateMessage(messageId, {
-        content: selectedContent,
-        arena: { ...targetMessage.arena, selected: selectedSide },
-      });
+      if (targetMessage.arena.selected === selectedSide) return;
+      const selectedMessage = { ...targetMessage, content:selectedContent, arena:{ ...targetMessage.arena, selected:selectedSide },
+        ...(targetMessage.memoryCapture ? {memoryCapture:{...targetMessage.memoryCapture, completed:false}} : {}) };
+      if (targetMessage.arena.selected) {
+        const index = currentState.messages.findIndex(message=>message.id===messageId);
+        const next = currentState.messages.map(message=>message.id===messageId ? selectedMessage : message);
+        chatStore.setSessionData(invalidateHistorySummaries(currentState,index,dependencies.getSmartContextSettings(),dependencies.countModelMessages,next));
+      } else chatStore.updateMessage(messageId, selectedMessage);
       diagnostics.logSystemMessage(
         'interaction',
         'system',

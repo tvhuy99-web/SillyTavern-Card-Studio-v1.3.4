@@ -1,4 +1,4 @@
-import { configuredSummaryChunkSize, planChunkSummary, isTurnMemory, summaryRangesForState } from '../history-policy.js';
+import { configuredSummaryChunkSize, planChunkSummary, isTurnMemory, summaryRangesForState, resolveSummaryRecords } from '../history-policy.js';
 
 export function createChatSessionScreen(getDependencies) {
   return function ChatSessionScreen({ sessionId, onBack }) {
@@ -225,7 +225,7 @@ export function createChatSessionScreen(getDependencies) {
           .slice(-15)
           .map(message => `${message.role}: ${extractStoryContent(message.content)}`)
           .join('\n\n');
-        const summaryText = session.longTermSummaries.join('\n\n');
+        const summaryText = resolveSummaryRecords(session).filter(record=>!record.invalidated).sort((a,b)=>(a.start??-1)-(b.start??-1)||a.index-b.index).map(record=>record.summary).join('\n\n');
         let activeLoreText = '';
         const latestModelMsg = session.messages.slice().reverse().find(message => message.role === 'model');
         if (latestModelMsg?.activeLorebookUids?.length > 0) {

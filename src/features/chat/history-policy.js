@@ -28,8 +28,9 @@ export function memoryTurnWindows(messages = []) {
 
 export function makeSummaryRange(messages, kind, start, end) {
   const startId = messages[start]?.id, endId = messages[end]?.id;
-  return startId != null && endId != null && messages[end]?.role === 'model'
-    ? { kind, startId, endId } : { kind: 'unknown' };
+  const messageIds = messages.slice(start, end+1).map(message=>message.id);
+  return startId != null && endId != null && messages[end]?.role === 'model' && messageIds.every(id=>id!=null) && new Set(messageIds).size===messageIds.length
+    ? { kind, startId, endId, messageIds } : { kind: 'unknown' };
 }
 
 export function resolveSummaryRecords(state = {}) {
@@ -73,10 +74,11 @@ export function resolveSummaryRecords(state = {}) {
     }
     const start = idPositions.get(range.startId), end = idPositions.get(range.endId);
     if (start == null || end == null || start < 0 || end < start || !windowStarts.has(start) || !windowEnds.has(end)
+        || (Array.isArray(range.messageIds) && (range.messageIds.length!==end-start+1 || range.messageIds.some((id,i)=>messages[start+i]?.id!==id)))
         || (range.kind === 'turn' && (turnAtEnd.get(end)?.start !== start || links.get(index)?.end !== end))) {
-      return { index, summary, kind: 'unknown' };
+      return { index, summary, kind: 'unknown', ...(explicit ? {invalidated:true} : {}) };
     }
-    return { index, summary, kind: range.kind, start, end, startId: range.startId, endId: range.endId };
+    return { index, summary, kind: range.kind, start, end, ...makeSummaryRange(messages,range.kind,start,end) };
   });
   // Corrupt, duplicated or overlapping ranges cannot prove coverage.
   const known = records.filter(r => r.kind !== 'unknown').sort((a,b) => a.start-b.start || a.end-b.end);
@@ -86,13 +88,13 @@ export function resolveSummaryRecords(state = {}) {
     if (furthest && r.start <= furthest.end) { ambiguous.add(furthest.index); ambiguous.add(r.index); }
     if (!furthest || r.end > furthest.end) furthest = r;
   }
-  return records.map(r => ambiguous.has(r.index) ? { index: r.index, summary: r.summary, kind: 'unknown' } : r);
+  return records.map(r => ambiguous.has(r.index) ? { index: r.index, summary: r.summary, kind: 'unknown', ...(explicit ? {invalidated:true} : {}) } : r);
 }
 
 export function summaryRangesForState(state) {
   return resolveSummaryRecords(state).map(r => r.kind === 'unknown'
     ? { kind: 'unknown', ...(r.invalidated ? { invalidated: true } : {}) }
-    : { kind: r.kind, startId: r.startId, endId: r.endId });
+    : { kind: r.kind, startId: r.startId, endId: r.endId, messageIds:r.messageIds });
 }
 
 export function partitionMemoryHistory(state, settings = {}) {
@@ -151,7 +153,7 @@ export function invalidateMemoryRanges(state, index, nextMessages) {
   return {
     longTermSummaries: kept.map(r=>r.summary),
     summaryRanges: kept.map(r => r.kind === 'unknown' ? { kind:'unknown', invalidated:true }
-      : { kind:r.kind, startId:r.startId, endId:r.endId }),
+      : { kind:r.kind, startId:r.startId, endId:r.endId, messageIds:r.messageIds }),
     summaryQueue: [],
     messages: nextMessages.map(m => {
       if (!Object.hasOwn(m,'turnSummaryIndex') && !Object.hasOwn(m,'turnSummary')) return m;
@@ -199,7 +201,9 @@ export function buildTurnSummaryPatch(state, messageId, summary) {
   const target = state.messages.find(message => message.id === messageId && message.role === 'model');
   if (!target || !summary) return null;
   const longTermSummaries = [...(state.longTermSummaries || [])];
-  const index = hasTurnSummary(target, longTermSummaries) ? target.turnSummaryIndex : longTermSummaries.length;
+  const records = resolveSummaryRecords(state);
+  const linked = records[target.turnSummaryIndex];
+  const index = linked?.kind === 'turn' && linked.endId === target.id ? linked.index : longTermSummaries.length;
   const summaryRanges = summaryRangesForState(state);
   const targetIndex = state.messages.indexOf(target);
   const turn = memoryTurnWindows(state.messages).find(t => t.end === targetIndex);
