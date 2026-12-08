@@ -89,6 +89,9 @@ final class GeminiWebPageScripts {
             return effort(control?.getAttribute("value"))||effort(label(control).replace(/^(Thinking level|Mức độ suy nghĩ|Mức suy nghĩ|Cấp độ tư duy|Cấp độ suy nghĩ|Mức tư duy)\\s*:?\\s*/i,""))||effort(text(secondary))||effort(suffix?.[1]);
           };
           let picker=null;
+          const proof={};
+          const fingerprint=kind=>JSON.stringify(selectorInfo(switcher(kind))||{});
+          const verified=(kind,key)=>key==='auto'||key==='default'||activeKey(kind)===key||(kind==='model'&&aliases(switcher(kind)).includes(key))||(proof[kind]?.key===key&&proof[kind]?.mode===currentMode()&&proof[kind]?.fingerprint===fingerprint(kind));
           const menuNodes=()=>{
             const panels=all("gem-menu,.cdk-overlay-pane,.mat-mdc-menu-panel,[role='menu'],[role='listbox']").filter(visible);
             const control=picker?.control?.getAttribute("aria-controls"),controlled=control&&document.getElementById(control);
@@ -140,7 +143,9 @@ final class GeminiWebPageScripts {
               const current=activeKey(kind),control=switcher(kind);
               const matching=picker?.kind===kind?items(kind).filter(el=>matches(el,kind,key)):[];
               const checked=matching.length===1&&selected(matching[0]);
-              return {ok:current===key||(kind==="model"&&aliases(control).includes(key))||checked,active:current,control:selectorInfo(control),matches:matching.length,checked,menuOpen:picker?.kind===kind&&menuNodes().length>0,options:picker?.kind===kind?pickerRows(kind).slice(0,30):[]};
+              const ok=current===key||(kind==="model"&&aliases(control).includes(key))||checked;
+              if(ok)proof[kind]={key,mode:currentMode(),fingerprint:fingerprint(kind)};
+              return {ok,active:current,control:selectorInfo(control),matches:matching.length,checked,menuOpen:picker?.kind===kind&&menuNodes().length>0,options:picker?.kind===kind?pickerRows(kind).slice(0,30):[]};
             },
             open(kind){
               if(busy())return {ok:false,reason:"BUSY"};
@@ -165,16 +170,19 @@ final class GeminiWebPageScripts {
             verify(kind,key){return api.selectionState(kind,key);},
             choose(kind,key){
               if(busy()||picker?.kind!==kind)return {ok:false};
+              delete proof[kind];
               const found=items(kind).filter(el=>matches(el,kind,key));
               if(found.length!==1)return {ok:false,reason:"AMBIGUOUS_OR_MISSING",matches:found.length};
-              if(!selected(found[0]))found[0].click();
-              return {ok:true,clicked:!selected(found[0]),target:keyOf(found[0],kind)};
+              const clicked=!selected(found[0]),target=keyOf(found[0],kind);
+              if(clicked)found[0].click();
+              return {ok:true,clicked,target};
             },
             close,
-            prepare(id,prompt,mode){
+            prepare(id,prompt,mode,model,thinking){
               if(!fresh()||!temporaryActive()||currentMode()!==mode)return {ok:false,reason:"TEMPORARY_OR_MODE_NOT_VERIFIED"};
+              if(!verified("model",model)||!verified("thinking",thinking))return {ok:false,reason:"SELECTION_CHANGED"};
               const input=editor();if(!input)return {ok:false,reason:"NO_EDITOR"};
-              api.state={id,mode,submitted:false,cancelled:false,complete:false,raw:"",networkDone:false,error:"",claimed:false,sawBusy:false};
+              api.state={id,mode,model,thinking,submitted:false,cancelled:false,complete:false,raw:"",networkDone:false,error:"",claimed:false,sawBusy:false};
               input.focus();
               if(input.tagName==="TEXTAREA"||input.tagName==="INPUT"){
                 const proto=input.tagName==="TEXTAREA"?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;
@@ -186,6 +194,7 @@ final class GeminiWebPageScripts {
             },
             send(id){
               const s=api.state;if(!s||s.id!==id||s.submitted||s.cancelled||!fresh()||!temporaryActive()||currentMode()!==s.mode)return {ok:false,reason:"TEMPORARY_OR_MODE_CHANGED"};
+              if(!verified("model",s.model)||!verified("thinking",s.thinking))return {ok:false,reason:"SELECTION_CHANGED"};
               const button=first(["button[data-test-id='send-button']","button.send-button",".send-button-container button","button[aria-label='Send message']","button[aria-label='Send']","button[aria-label='Gửi tin nhắn']","button[aria-label='Gửi']"]);
               if(!enabled(button))return {ok:false};
               s.submitted=true;button.click();return {ok:true};

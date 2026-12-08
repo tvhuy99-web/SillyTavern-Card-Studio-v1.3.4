@@ -22,10 +22,12 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.util.function.Consumer;
+import java.util.ArrayDeque;
 
 @CapacitorPlugin(name = "GeminiWebText")
 public class GeminiWebTextPlugin extends Plugin {
-    private static final long GENERATION_MS=600_000L, PAGE_MS=30_000L, PICKER_MS=8_000L, POLL_MS=600L;
+    private static final long GENERATION_MS=600_000L, PAGE_MS=45_000L, PICKER_MS=12_000L, POLL_MS=600L;
+    private final ArrayDeque<JSONObject> journal=new ArrayDeque<>();
     private final Handler handler=new Handler(Looper.getMainLooper());
     private WebView view;
     private AiStudioPanel panel;
@@ -35,7 +37,11 @@ public class GeminiWebTextPlugin extends Plugin {
 
     private static final class Job {
         final PluginCall call;
-        final String id, prompt, model, thinking;
+        final String id, prompt, model, thinking, mode;
+        final long started=SystemClock.elapsedRealtime();
+        String stage="START", lastDetail="";
+        int attempts;
+        boolean temporaryClicked, modeClicked;
         final boolean catalog;
         final GeminiWebCompletionGate gate=new GeminiWebCompletionGate();
         boolean submitted;
@@ -47,6 +53,7 @@ public class GeminiWebTextPlugin extends Plugin {
             prompt=call.getString("prompt","");
             model=call.getString("model","auto");
             thinking=call.getString("thinkingLevel","default");
+            mode=call.getString("webMode","chat");
         }
     }
 
@@ -124,17 +131,46 @@ public class GeminiWebTextPlugin extends Plugin {
         if(j.watchdog!=null)handler.removeCallbacks(j.watchdog);
         if(active==j)active=null;
     }
+    // Only bounded, structured UI metadata is recorded. Never log prompts,
+    // responses, cookies, credentials, page HTML, or URLs containing IDs.
+    private void trace(Job j,String stage,JSONObject details) {
+        j.stage=stage;
+        try{
+            JSONObject entry=new JSONObject();
+            entry.put("time",System.currentTimeMillis());entry.put("elapsedMs",SystemClock.elapsedRealtime()-j.started);
+            entry.put("requestId",j.id);entry.put("operation",j.catalog?"catalog":"generate");
+            entry.put("webMode",j.mode);entry.put("model",j.model);entry.put("thinking",j.thinking);entry.put("stage",stage);
+            if(details!=null)entry.put("detail",details);
+            String signature=stage+"|"+(details==null?"":details.toString());
+            if(signature.equals(j.lastDetail))return;
+            j.lastDetail=signature;
+            while(journal.size()>=180)journal.removeFirst();
+            journal.addLast(entry);
+        }catch(Exception ignored){}
+    }
+    private JSONObject detail(String key,String value){JSONObject obj=new JSONObject();try{obj.put(key,value);}catch(Exception ignored){}return obj;}
+    @PluginMethod public void getDiagnostics(PluginCall call){ui(call,()->{
+        String id=call.getString("requestId","");
+        JSONArray entries=new JSONArray();
+        for(JSONObject row:journal)if(id.isEmpty()||id.equals(row.optString("requestId")))entries.put(row);
+        JSObject result=new JSObject();result.put("entries",entries);call.resolve(result);
+    });}
+    @PluginMethod public void clearDiagnostics(PluginCall call){ui(call,()->{journal.clear();call.resolve();});}
+
     private void fail(Job j,String error){
         if(active!=j)return;
+        String failedStage=j.stage;
+        trace(j,"FAILED",detail("reason",error+" | stage="+failedStage));
         clear(j);
         if(view!=null){
             if(!j.catalog)evaluate("cancel("+quote(j.id)+")",ignored->{});
             evaluate("close()",ignored->{});
         }
-        j.call.reject(error);
+        j.call.reject(error+" ["+failedStage+"; "+j.mode+"; "+j.id+"]");
     }
     private void success(Job j,JSObject result){
         if(!owns(j))return;
+        trace(j,"COMPLETED",detail("result",j.catalog?"catalog":"text"));
         clear(j);j.call.resolve(result);
     }
     @PluginMethod public void openSession(PluginCall call){ui(call,()->{ensureView();presentation(true);JSObject r=new JSObject();r.put("opened",true);call.resolve(r);});}
@@ -145,15 +181,16 @@ public class GeminiWebTextPlugin extends Plugin {
     private void begin(PluginCall call,boolean catalog){
         if(active!=null){call.reject("GEMINI_WEB_BUSY: Một yêu cầu Gemini Web khác đang chạy.");return;}
         Job j=new Job(call,catalog);
-        if(!catalog&&(!NativeRequestLedger.valid(j.id)||j.prompt.isBlank()||j.prompt.length()>2_000_000||
+        if(!NativeRequestLedger.valid(j.id)||!j.mode.matches("chat|task")||(!catalog&&(j.prompt.isBlank()||j.prompt.length()>2_000_000||
             !j.model.matches("auto|default|gemini-[a-z0-9._-]{1,120}")||
-            !j.thinking.matches("default|low|medium|high|standard|extended"))){call.reject("GEMINI_WEB_INVALID_REQUEST");return;}
+            !j.thinking.matches("default|low|medium|high|standard|extended")))){call.reject("GEMINI_WEB_INVALID_REQUEST");return;}
         if(!catalog&&cancelled.isCancelled(j.id)){call.reject("GEMINI_WEB_CANCELLED");return;}
-        active=j; j.watchdog=()->fail(j,"GEMINI_WEB_TIMEOUT: Hết thời gian chờ Gemini Web.");
-        handler.postDelayed(j.watchdog,catalog?45_000L:GENERATION_MS+PAGE_MS+3*PICKER_MS);
+        active=j;trace(j,"START",detail("temporary","required"));
+        j.watchdog=()->fail(j,"GEMINI_WEB_TIMEOUT: Hết thời gian chờ Gemini Web.");
+        handler.postDelayed(j.watchdog,catalog?120_000L:GENERATION_MS+PAGE_MS+9*PICKER_MS);
         boolean existed=view!=null;
         ensureView();
-        if(!catalog&&existed){
+        if(existed){
             // A full Card Studio prompt must not inherit another web conversation.
             loaded=false;view.loadUrl(GeminiWebOrigin.HOME);
         }
@@ -167,14 +204,49 @@ public class GeminiWebTextPlugin extends Plugin {
         if(SystemClock.elapsedRealtime()>=deadline){presentation(true);fail(j,"GEMINI_WEB_NOT_READY: Mở trang Gemini Web để kiểm tra đăng nhập.");return;}
         if(!loaded){later(j,350,()->waitPage(j,deadline));return;}
         eval(j,"probe()",probe->{
-            if(probe.optBoolean("ready")&&!probe.optBoolean("busy")&&(j.catalog||(probe.optInt("responses",-1)==0&&"/app".equals(probe.optString("path").replaceAll("/$",""))))){
+            trace(j,"PAGE_READY",probe);
+            if(probe.optBoolean("ready")&&probe.optBoolean("fresh")){
+                temporary(j,SystemClock.elapsedRealtime()+PICKER_MS*2);
+            }else later(j,350,()->waitPage(j,deadline));
+        });
+    }
+    private void temporary(Job j,long deadline){
+        if(SystemClock.elapsedRealtime()>=deadline){presentation(true);fail(j,"GEMINI_WEB_TEMPORARY_UNAVAILABLE: Không xác nhận được cuộc trò chuyện tạm thời. Chưa gửi nội dung.");return;}
+        eval(j,"probe()",probe->{
+            trace(j,"TEMPORARY_CHECK",probe);
+            if(probe.optBoolean("fresh")&&probe.optBoolean("temporary")&&probe.optBoolean("ready")){
+                mode(j,SystemClock.elapsedRealtime()+PICKER_MS*2);return;
+            }
+            if(!j.temporaryClicked&&probe.optBoolean("fresh")&&probe.optBoolean("ready")){
+                eval(j,"startTemporary()",clicked->{
+                    trace(j,"TEMPORARY_OPEN",clicked);
+                    j.temporaryClicked=clicked.optBoolean("clicked");
+                    later(j,500,()->temporary(j,deadline));
+                });
+            }else later(j,400,()->temporary(j,deadline));
+        });
+    }
+    private void mode(Job j,long deadline){
+        if(SystemClock.elapsedRealtime()>=deadline){presentation(true);fail(j,"GEMINI_WEB_MODE_UNAVAILABLE: Không xác nhận được chế độ "+j.mode+" trong cuộc trò chuyện tạm thời. Chưa gửi nội dung.");return;}
+        eval(j,"probe()",probe->{
+            trace(j,"WEB_MODE_CHECK",probe);
+            if(probe.optBoolean("temporary")&&probe.optBoolean("fresh")&&j.mode.equals(probe.optString("mode"))&&probe.optBoolean("ready")){
                 if(j.catalog)catalog(j);
                 else select(j,"model",j.model,()->select(j,"thinking",j.thinking,()->prepare(j)));
-            }else later(j,350,()->waitPage(j,deadline));
+                return;
+            }
+            if(!j.modeClicked&&probe.optBoolean("temporary")&&probe.optBoolean("fresh")){
+                eval(j,"chooseMode("+quote(j.mode)+")",clicked->{
+                    trace(j,"WEB_MODE_SWITCH",clicked);
+                    j.modeClicked=clicked.optBoolean("clicked");
+                    later(j,500,()->mode(j,deadline));
+                });
+            }else later(j,400,()->mode(j,deadline));
         });
     }
     private void catalog(Job j){
         eval(j,"open('model')",opened->{
+            trace(j,"CATALOG_OPEN",opened);
             if(!opened.optBoolean("ok")){fail(j,"GEMINI_WEB_MODEL_MENU_UNAVAILABLE");return;}
             catalogPoll(j,SystemClock.elapsedRealtime()+PICKER_MS,"",0);
         });
@@ -185,19 +257,27 @@ public class GeminiWebTextPlugin extends Plugin {
             if(!owns(j))return;
             JSONArray models=array(raw);
             String signature=models.toString();
+            JSONObject details=new JSONObject();try{details.put("options",models);details.put("count",models.length());}catch(Exception ignored){}
+            trace(j,"CATALOG_OPTIONS",details);
             int next=models.length()>0&&signature.equals(previous)?stable+1:0;
             if(next>=2){
-                JSObject result=new JSObject();result.put("models",models);
-                eval(j,"close()",ignored->success(j,result));
+                eval(j,"probe()",probe->{
+                    trace(j,"CATALOG_MODE_CONFIRM",probe);
+                    if(!probe.optBoolean("temporary")||!j.mode.equals(probe.optString("mode"))){fail(j,"GEMINI_WEB_MODE_CHANGED");return;}
+                    JSObject result=new JSObject();result.put("models",models);result.put("webMode",j.mode);result.put("temporary",true);
+                    eval(j,"close()",ignored->success(j,result));
+                });
             }else later(j,250,()->catalogPoll(j,deadline,signature,next));
         });
     }
     private void select(Job j,String kind,String key,Runnable next){
-        if("default".equals(key)||"auto".equals(key)){next.run();return;}
+        if("default".equals(key)||"auto".equals(key)){trace(j,kind.toUpperCase()+"_PAGE_DEFAULT",detail("requested",key));next.run();return;}
         String args=quote(kind)+","+quote(key);
         eval(j,"verify("+args+")",current->{
+            trace(j,kind.toUpperCase()+"_INITIAL",current);
             if(current.optBoolean("ok")){eval(j,"close()",ignored->next.run());return;}
             eval(j,"open("+quote(kind)+")",opened->{
+                trace(j,kind.toUpperCase()+"_OPEN",opened);
                 if(!opened.optBoolean("ok")){selectionFailure(j,kind);return;}
                 chooseWhenReady(j,kind,key,SystemClock.elapsedRealtime()+PICKER_MS,next);
             });
@@ -208,26 +288,50 @@ public class GeminiWebTextPlugin extends Plugin {
         evaluate("options("+quote(kind)+")",raw->{
             if(!owns(j))return;
             JSONArray options=array(raw);int matches=0;
-            for(int i=0;i<options.length();i++){JSONObject row=options.optJSONObject(i);if(row!=null&&key.equals(row.optString("id")))matches++;}
+            for(int i=0;i<options.length();i++){
+                JSONObject row=options.optJSONObject(i);
+                if(row==null)continue;
+                boolean match=key.equals(row.optString("id"));
+                JSONArray aliases=row.optJSONArray("aliases");
+                if(aliases!=null)for(int n=0;n<aliases.length();n++)match=match||key.equals(aliases.optString(n));
+                if(match)matches++;
+            }
+            JSONObject details=new JSONObject();try{details.put("options",options);details.put("matches",matches);details.put("requested",key);}catch(Exception ignored){}
+            trace(j,kind.toUpperCase()+"_OPTIONS",details);
             if(matches==1)eval(j,"choose("+quote(kind)+","+quote(key)+")",chosen->{
+                trace(j,kind.toUpperCase()+"_CLICK",chosen);
                 if(!chosen.optBoolean("ok")){selectionFailure(j,kind);return;}
-                later(j,300,()->verify(j,kind,key,SystemClock.elapsedRealtime()+PICKER_MS,next));
+                later(j,500,()->verify(j,kind,key,SystemClock.elapsedRealtime()+PICKER_MS,false,next));
             });
             else later(j,250,()->chooseWhenReady(j,kind,key,deadline,next));
         });
     }
-    private void verify(Job j,String kind,String key,long deadline,Runnable next){
+    private void verify(Job j,String kind,String key,long deadline,boolean reopened,Runnable next){
         if(SystemClock.elapsedRealtime()>=deadline){selectionFailure(j,kind);return;}
         eval(j,"verify("+quote(kind)+","+quote(key)+")",checked->{
+            trace(j,kind.toUpperCase()+"_VERIFY",checked);
             if(checked.optBoolean("ok"))eval(j,"close()",ignored->next.run());
-            else later(j,250,()->verify(j,kind,key,deadline,next));
+            // Clicking a menu item can close the menu without changing the
+            // label of the compact button. Reopen once and inspect the actual
+            // checkmark, instead of clicking the option twice or guessing.
+            else if(!reopened&&!checked.optBoolean("menuOpen")){
+                eval(j,"open("+quote(kind)+")",opened->{
+                    trace(j,kind.toUpperCase()+"_REOPEN",opened);
+                    later(j,400,()->verify(j,kind,key,deadline,true,next));
+                });
+            }else later(j,350,()->verify(j,kind,key,deadline,reopened,next));
         });
     }
-    private void selectionFailure(Job j,String kind){fail(j,"GEMINI_WEB_"+("model".equals(kind)?"MODEL":"THINKING")+"_UNAVAILABLE: Không xác nhận được lựa chọn trên trang Gemini.");}
+    private void selectionFailure(Job j,String kind){
+        presentation(true);
+        fail(j,"GEMINI_WEB_"+("model".equals(kind)?"MODEL":"THINKING")+"_UNAVAILABLE: Không xác nhận được lựa chọn trên trang Gemini. Xem nhật ký Gemini Web.");
+    }
     private void prepare(Job j){
-        eval(j,"prepare("+quote(j.id)+","+quote(j.prompt)+")",prepared->{
+        eval(j,"prepare("+quote(j.id)+","+quote(j.prompt)+","+quote(j.mode)+","+quote(j.model)+","+quote(j.thinking)+")",prepared->{
+            trace(j,"PREPARE",prepared);
             if(!prepared.optBoolean("ok")){fail(j,"GEMINI_WEB_INPUT_NOT_READY");return;}
             later(j,350,()->eval(j,"send("+quote(j.id)+")",sent->{
+                trace(j,"SEND",sent);
                 if(!sent.optBoolean("ok")){fail(j,"GEMINI_WEB_SEND_UNCONFIRMED");return;}
                 j.submitted=true;
                 later(j,POLL_MS,()->poll(j,SystemClock.elapsedRealtime()+GENERATION_MS));
@@ -242,10 +346,12 @@ public class GeminiWebTextPlugin extends Plugin {
                 fail(j,"GEMINI_WEB_RESPONSE_INTERRUPTED");return;
             }
             String text=result.optString("text","");
+            if(j.last.isBlank()&&!text.isBlank())trace(j,"FIRST_DATA",detail("length",String.valueOf(text.length())));
             if(!text.isBlank()&&!text.equals(j.last)){
                 j.last=text;JSObject event=new JSObject();event.put("requestId",j.id);event.put("text",text);event.put("replace",true);notifyListeners("textProgress",event);
             }
             if(j.gate.accept(text,result.optBoolean("busy"),result.optBoolean("done"))){
+                trace(j,"RESPONSE_CONFIRMED",detail("length",String.valueOf(text.length())));
                 eval(j,"complete("+quote(j.id)+")",ignored->{JSObject response=new JSObject();response.put("text",text);success(j,response);});
             }else later(j,POLL_MS,()->poll(j,deadline));
         });
