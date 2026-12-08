@@ -5,7 +5,7 @@ final class GeminiWebPageScripts {
     static final String INSTALL = """
         (() => {
           "use strict";
-          if (location.origin !== "https://gemini.google.com" || window.__stsGeminiWeb?.version === 9) return;
+          if (location.origin !== "https://gemini.google.com" || window.__stsGeminiWeb?.version === 10) return;
           const all=(selector,root=document)=>Array.from(root.querySelectorAll(selector));
           const visible=el=>!!(el&&el.isConnected&&el.getClientRects().length&&getComputedStyle(el).visibility!=="hidden");
           const first=selectors=>selectors.map(s=>all(s).find(visible)).find(Boolean)||null;
@@ -85,6 +85,7 @@ final class GeminiWebPageScripts {
             const value=fold(indicator?.getAttribute("data-current-mode")||indicator?.getAttribute("data-active-mode")||label(indicator));
             if(/^(task|tasks|work|nhiem vu|cong viec)$/.test(value))return "task";
             if(/^(chat|tro chuyen)$/.test(value))return "chat";
+            if(temporaryActive()&&!controls.length&&editor())return "chat";
             if(!modeControlsSeen&&!controls.length&&editor()&&!first(["[data-test-id*='task-mode']","[data-test-id*='work-mode']"]))return "chat";
             return "";
           };
@@ -197,7 +198,7 @@ final class GeminiWebPageScripts {
           };
           const modeSatisfied=mode=>currentMode()===mode&&(mode!=="chat"||temporaryActive());
           const api={
-            version:9,state:null,
+            version:10,state:null,
             probe(){return safePage();},
             startTemporary(){
               if(!fresh())return {ok:false,reason:"NOT_FRESH"};
@@ -208,6 +209,7 @@ final class GeminiWebPageScripts {
               }
               const candidates=tempButtons().filter(enabled);
               if(candidates.length===1){
+                taskClicked=false;
                 humanClick(candidates[0]);
                 const menu=sidebarMenuButton();
                 if(enabled(menu)&&menu.getAttribute("aria-expanded")==="true")setTimeout(()=>humanClick(menu),150);

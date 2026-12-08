@@ -362,7 +362,12 @@ public class GeminiWebTextPlugin extends Plugin {
         eval(j, "probe()", probe -> {
             trace(j, "TEMPORARY_CHECK", probe);
             if (probe.optBoolean("fresh") && probe.optBoolean("temporary") && probe.optBoolean("ready")) {
-                mode(j, SystemClock.elapsedRealtime() + PICKER_MS * 2);
+                if ("chat".equals(j.mode)) {
+                    if (j.catalog) catalog(j, SystemClock.elapsedRealtime() + PICKER_MS);
+                    else select(j, "model", j.model, () -> select(j, "thinking", j.thinking, () -> transferPromptChunk(j, 0)));
+                } else {
+                    mode(j, SystemClock.elapsedRealtime() + PICKER_MS * 2);
+                }
                 return;
             }
             if (!j.temporaryClicked && probe.optBoolean("fresh") && probe.optBoolean("ready")) {
@@ -422,7 +427,8 @@ public class GeminiWebTextPlugin extends Plugin {
                 eval(j, "close()", ignored -> later(j, 300, () -> eval(j, "probe()", probe -> {
                     trace(j, "CATALOG_MODE_CONFIRM", probe);
                     boolean tempOk = !j.requiresTemporary() || probe.optBoolean("temporary");
-                    if (!tempOk || !j.mode.equals(probe.optString("mode"))) { fail(j, "GEMINI_WEB_MODE_CHANGED"); return; }
+                    boolean modeOk = "chat".equals(j.mode) ? probe.optBoolean("temporary") : j.mode.equals(probe.optString("mode"));
+                    if (!tempOk || !modeOk) { fail(j, "GEMINI_WEB_MODE_CHANGED"); return; }
                     JSObject result = new JSObject();
                     result.put("models", models);
                     result.put("webMode", j.mode);
