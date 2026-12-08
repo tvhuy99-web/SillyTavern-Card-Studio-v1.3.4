@@ -1,13 +1,29 @@
 package com.tvhuy99.cardstudio;
 
-/** Require explicit completion evidence, nonempty text and four stable idle samples. */
 final class GeminiWebCompletionGate {
+    private static final int CONFIRMED_SAMPLES = 4;
+    private static final int FALLBACK_IDLE_SAMPLES = 25;
     private String previous = "";
     private int stable;
+    private int fallbackStable;
+
     boolean accept(String text, boolean busy, boolean done) {
-        String value=text==null?"":text.trim();
-        if (busy || !done || value.isEmpty()) { previous=""; stable=0; return false; }
-        if (value.equals(previous)) stable++; else { previous=value; stable=1; }
-        return stable>=4;
+        String value = text == null ? "" : text.trim();
+        if (busy || value.isEmpty()) {
+            previous = "";
+            stable = 0;
+            fallbackStable = 0;
+            return false;
+        }
+        if (value.equals(previous)) {
+            fallbackStable++;
+            if (done) stable++;
+            else stable = 0;
+        } else {
+            previous = value;
+            fallbackStable = 1;
+            stable = done ? 1 : 0;
+        }
+        return (done && stable >= CONFIRMED_SAMPLES) || fallbackStable >= FALLBACK_IDLE_SAMPLES;
     }
 }

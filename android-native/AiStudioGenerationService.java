@@ -22,21 +22,28 @@ public class AiStudioGenerationService extends Service {
     private static final String TAG = "CardStudioAIStudioBg";
     private static final NativeGenerationLease LEASE = new NativeGenerationLease();
     private static final String EXTRA_TOKEN = "generationToken";
+    private static final String EXTRA_LABEL = "generationLabel";
     private static AiStudioGenerationService instance;
     private String activeToken;
+    private String activeLabel = "AI Studio";
     private PowerManager.WakeLock wakeLock;
 
     public static Intent startIntent(Context context, String token) {
+        return startIntent(context, token, "AI Studio");
+    }
+
+    public static Intent startIntent(Context context, String token, String label) {
         LEASE.request(token);
+        String resolved = (label == null || label.isBlank()) ? "AI Studio" : label;
         return new Intent(context, AiStudioGenerationService.class).setAction(ACTION_BEGIN)
-            .putExtra(EXTRA_TOKEN, token);
+            .putExtra(EXTRA_TOKEN, token)
+            .putExtra(EXTRA_LABEL, resolved);
     }
 
     public static void finish(Context context, String token, boolean successful) {
         if (!LEASE.release(token)) return;
         AiStudioGenerationService current = instance;
         if (current != null && token.equals(current.activeToken)) current.finishRequest(successful);
-
     }
 
     public static boolean isActive(String token) {
@@ -67,10 +74,15 @@ public class AiStudioGenerationService extends Service {
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
             ? new Notification.Builder(this, active ? CHANNEL_WORK : CHANNEL_DONE)
             : new Notification.Builder(this);
+        String label = (activeLabel == null || activeLabel.isBlank()) ? "AI Studio" : activeLabel;
+        String title = active
+            ? ("AI Studio".equals(label) ? "AI Studio đang trả lời" : label + " đang trả lời")
+            : (success
+                ? ("AI Studio".equals(label) ? "AI Studio đã trả lời xong" : label + " đã trả lời xong")
+                : ("AI Studio".equals(label) ? "AI Studio đã dừng" : label + " đã dừng"));
         return builder
             .setSmallIcon(active ? android.R.drawable.stat_sys_upload : android.R.drawable.stat_sys_download_done)
-            .setContentTitle(active ? "AI Studio đang trả lời" :
-                success ? "AI Studio đã trả lời xong" : "AI Studio đã dừng")
+            .setContentTitle(title)
             .setContentText(active ? "Bạn có thể dùng ứng dụng khác. Chạm để quay về Card Studio." :
                 "Chạm để quay lại Card Studio.")
             .setContentIntent(openCardStudio())
@@ -87,6 +99,8 @@ public class AiStudioGenerationService extends Service {
         }
         String token = intent.getStringExtra(EXTRA_TOKEN);
         if (!LEASE.owns(token) && LEASE.owns(activeToken)) return START_NOT_STICKY;
+        String label = intent.getStringExtra(EXTRA_LABEL);
+        activeLabel = (label == null || label.isBlank()) ? "AI Studio" : label;
         try {
             Notification notification = buildNotification(true, false);
             if (Build.VERSION.SDK_INT >= 29) {
@@ -107,10 +121,10 @@ public class AiStudioGenerationService extends Service {
             if (pm != null) {
                 wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "CardStudio:AiStudioReply");
                 wakeLock.setReferenceCounted(false);
-                wakeLock.acquire(6 * 60 * 1000L);
+                wakeLock.acquire(10 * 60 * 1000L);
             }
         } catch (RuntimeException e) {
-            Log.w(TAG, "Unable to start background AI Studio mode: " + e.getClass().getSimpleName());
+            Log.w(TAG, "Unable to start background generation mode: " + e.getClass().getSimpleName());
             LEASE.release(token);
             activeToken = null;
             stopSelf(startId);

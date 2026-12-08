@@ -16,8 +16,6 @@ export function formatGeminiWebDiagnostics(result){
   return rows.map(row=>JSON.stringify(row)).join('\n');
 }
 async function reportGeminiWebDiagnostics(host,requestId){
-  // Read the bounded native journal once per operation; do not duplicate
-  // text-progress events or include the prompt/answer in diagnostic reports.
   if(!host.window?.dispatchEvent||typeof host.CustomEvent!=='function')return;
   try{
     const result=await getGeminiWebDiagnostics(host,requestId);
@@ -111,18 +109,26 @@ export function createGeminiWebTextProvider({host=globalThis,requestTimeoutMs=81
       if(signal?.aborted)throw new DOMException('Stopped','AbortError');
       const text=String(result?.text??'');
       if(!text.trim())throw Error('Gemini Web trả về nội dung trống.');
-      return text;
+      const reasoning=typeof result?.reasoning==='string'&&result.reasoning.trim()?result.reasoning:'';
+      return {text,reasoning};
     }catch(error){if(error?.code==='NATIVE_BRIDGE_TIMEOUT')cancel();throw error;}
     finally{signal?.removeEventListener('abort',cancel);await reportGeminiWebDiagnostics(host,requestId);}
   }
-  async function generate(options){return {response:{text:await run({...options,requestId:makeId()})}};}
+  async function generate(options){
+    const result=await run({...options,requestId:makeId()});
+    return result.reasoning?{response:{text:result.text},reasoning:result.reasoning}:{response:{text:result.text}};
+  }
   async function* stream(options){
     const requestId=makeId(),outer=options.signal;
     if(outer?.aborted)throw new DOMException('Stopped','AbortError');
     const plugin=getNativePromiseBridge(host)?.Plugins?.[PLUGIN];
-    if(!plugin?.addListener){yield {text:await run({...options,requestId}),replaceText:true};return;}
+    if(!plugin?.addListener){
+      const result=await run({...options,requestId});
+      yield result.reasoning?{text:result.text,replaceText:true,reasoning:result.reasoning,replaceReasoning:true}:{text:result.text,replaceText:true};
+      return;
+    }
     const controller=new AbortController(),signal=controller.signal;
-    let pending=null,wake=null,done=false,error=null,final='',last='';
+    let pending=null,pendingReasoning=null,wake=null,done=false,error=null,final='',finalReasoning='',last='',lastReasoning='';
     const wakeUp=()=>{const callback=wake;wake=null;callback?.();};
     const abort=()=>{controller.abort();wakeUp();};
     outer?.addEventListener('abort',abort,{once:true});
@@ -130,17 +136,32 @@ export function createGeminiWebTextProvider({host=globalThis,requestTimeoutMs=81
     let listener,job;
     try{
       listener=await acquireNativeListener(plugin,'textProgress',event=>{
-        if(!signal.aborted&&event?.requestId===requestId&&event.replace===true){pending=String(event.text??'');wakeUp();}
+        if(!signal.aborted&&event?.requestId===requestId&&event.replace===true){
+          pending=String(event.text??'');
+          pendingReasoning=typeof event.reasoning==='string'?event.reasoning:null;
+          wakeUp();
+        }
       },{signal,timeoutMs:listenerTimeoutMs,cleanupTimeoutMs});
-      job=run({...options,requestId,signal}).then(text=>{final=text;done=true;wakeUp();},failure=>{error=failure;done=true;wakeUp();});
+      job=run({...options,requestId,signal}).then(res=>{final=res.text;finalReasoning=res.reasoning;done=true;wakeUp();},failure=>{error=failure;done=true;wakeUp();});
       while(true){
         if(signal.aborted)throw new DOMException('Stopped','AbortError');
-        if(pending!==null){const text=pending;pending=null;if(text!==last){last=text;yield {text,replaceText:true};}continue;}
+        if(pending!==null){
+          const text=pending,thought=pendingReasoning;
+          pending=null;pendingReasoning=null;
+          if(text!==last||(thought!==null&&thought!==lastReasoning)){
+            last=text;
+            if(thought!==null)lastReasoning=thought;
+            yield thought!==null?{text,replaceText:true,reasoning:thought,replaceReasoning:true}:{text,replaceText:true};
+          }
+          continue;
+        }
         if(done)break;
         await new Promise(resolve=>{wake=resolve;});
       }
       if(error)throw error;
-      if(final!==last)yield {text:final,replaceText:true};
+      if(final!==last||(finalReasoning&&finalReasoning!==lastReasoning)){
+        yield finalReasoning?{text:final,replaceText:true,reasoning:finalReasoning,replaceReasoning:true}:{text:final,replaceText:true};
+      }
     }finally{
       outer?.removeEventListener('abort',abort);
       if(!done)abort();
