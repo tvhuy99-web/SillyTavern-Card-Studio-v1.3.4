@@ -1,6 +1,7 @@
 import { useSessionView } from './session-view.js';
 import { awaitAbortable } from '../../../core/async/cancellation.js';
-import { isTurnMemory, planChunkSummary, resolveSummaryRecords, summaryRangesForState, captureMemorySettings } from '../history-policy.js';
+import { isTurnMemory, planChunkSummary, resolveSummaryRecords, summaryRangesForState, captureMemorySettings, selectRecentTurnSummaries, appendBatchTurnSummaries, memoryTurnWindows } from '../history-policy.js';
+import { parseBatchSummaryResponse, summaryOutputTag } from '../summary-generation.js';
 
 export function useSmartContext(dependencies) {
     const stateView = useSessionView(dependencies.sessionStore);
@@ -43,19 +44,20 @@ export function useSmartContext(dependencies) {
         try {
             setSessionData({ isSummarizing: true, summaryQueue: [{ id, status: 'processing', timestamp, planKey:plan.key }] });
             dependencies.dispatchSystemLog('log', 'system', 'Smart Context: Đang tóm tắt lượt ' + plan.firstTurn + ' đến ' + plan.lastTurn + '...');
-            const recent = resolveSummaryRecords(state).filter(r => !r.invalidated && (r.kind === 'unknown' || r.end < plan.start))
-                .sort((a,b)=>(a.start??-1)-(b.start??-1)||a.index-b.index).slice(-5).map(r=>r.summary).join('\n---\n') || '(Chưa có bối cảnh trước đó)';
-            const prompt = (settings.summarization_prompt || '').replace('{{recent_summaries}}', recent);
-            const summary = await awaitAbortable(() => dependencies.generateSummary(history, state.card?.name || 'Character', prompt, controller.signal), controller.signal);
+            const tag=summaryOutputTag(settings.turn_summary_tag);
+            const recent=selectRecentTurnSummaries(state,plan.start,settings.summary_context_turns);
+            const options={firstTurn:plan.firstTurn,tag,recent};
+            const response = await awaitAbortable(() => dependencies.generateSummary(history, state.card?.name || 'Character', settings.summarization_prompt, controller.signal, options), controller.signal);
             if (!ownsTask()) return;
             if (!planStillCurrent() || !sameHistory(plan.start, history) || !sameSummaries(prior, ranges)) {
                 setSessionData({ summaryQueue: [] });
                 return;
             }
-            if (!summary?.trim()) throw Error('API không trả về nội dung tóm tắt.');
-            const updated = [...prior, summary];
-            setSessionData({ longTermSummaries: updated, summaryRanges: [...ranges, plan.range], summaryQueue: [] });
-            dependencies.dispatchSystemLog('script-success', 'system', 'Đã lưu tóm tắt #' + updated.length + ' vào bộ nhớ dài hạn.');
+            const ids=Array.from({length:plan.lastTurn-plan.firstTurn+1},(_,i)=>plan.firstTurn+i);
+            const summaries=parseBatchSummaryResponse(response,ids,tag);
+            const patch=appendBatchTurnSummaries(readState(),plan,summaries);
+            setSessionData({ ...patch, summaryQueue: [] });
+            dependencies.dispatchSystemLog('script-success', 'system', 'Đã lưu '+summaries.length+' bản tóm tắt từng lượt vào bộ nhớ dài hạn.');
         } catch (error) {
             if (!ownsTask()) return;
             if (!planStillCurrent()) { setSessionData({summaryQueue: []}); return; }
@@ -75,9 +77,9 @@ export function useSmartContext(dependencies) {
         const state = readState(), settings = getSettings();
         const records = resolveSummaryRecords(state);
         const record = records[index];
-        // A per-turn extraction is not a generated chunk. Unknown historical
-        // ranges likewise cannot safely be regenerated.
-        if (!record || record.kind !== 'chunk' || isTurnMemory(settings)) return;
+        // A manual regeneration targets one saved record. A legacy aggregate
+        // stays an aggregate; both sources of individual memories share a format.
+        if (!record || record.kind === 'unknown' || isTurnMemory(settings)) return;
         const history = state.messages.slice(record.start, record.end+1).map(message => ({...message}));
         const prior = [...state.longTermSummaries], ranges = summaryRangesForState(state);
         const capture = captureMemorySettings(settings);
@@ -85,14 +87,16 @@ export function useSmartContext(dependencies) {
         try {
             setSessionData({isSummarizing:true});
             dependencies.dispatchSystemLog('log', 'system', 'Đang tạo lại tóm tắt #' + (index+1) + ' (Dựa trên dữ liệu gốc)...');
-            const recent = records.filter(r=>!r.invalidated && (r.kind==='unknown' ? r.index<index : r.end<record.start))
-                .sort((a,b)=>(a.start??-1)-(b.start??-1)||a.index-b.index).slice(-5).map(r=>r.summary).join('\n---\n') || '(Chưa có bối cảnh trước đó)';
-            const prompt = (settings.summarization_prompt || '').replace('{{recent_summaries}}', recent);
-            const summary = await awaitAbortable(() => dependencies.generateSummary(history, state.card?.name || 'Character', prompt, controller.signal), controller.signal);
+            const tag=summaryOutputTag(settings.turn_summary_tag);
+            const firstTurn=memoryTurnWindows(state.messages).findIndex(turn=>turn.start===record.start)+1;
+            const options={firstTurn,tag,recent:selectRecentTurnSummaries(state,record.start,settings.summary_context_turns),legacyGroup:record.kind==='chunk'};
+            const response = await awaitAbortable(() => dependencies.generateSummary(history, state.card?.name || 'Character', settings.summarization_prompt, controller.signal, options), controller.signal);
             const now = captureMemorySettings(getSettings());
-            if (isCurrent() && now.mode===capture.mode && now.epoch===capture.epoch && sameHistory(record.start, history) && sameSummaries(prior, ranges) && summary?.trim()) {
+            if (isCurrent() && now.mode===capture.mode && now.epoch===capture.epoch && sameHistory(record.start, history) && sameSummaries(prior, ranges)) {
+                const [summary]=parseBatchSummaryResponse(response,[firstTurn],tag);
                 const updated = [...prior]; updated[index] = summary;
-                setSessionData({ longTermSummaries: updated, summaryRanges: ranges });
+                const messages=record.kind==='turn'?readState().messages.map((message,i)=>i===record.end?{...message,turnSummary:summary,turnSummaryIndex:index}:message):readState().messages;
+                setSessionData({ longTermSummaries: updated, summaryRanges: ranges, messages });
                 dependencies.dispatchSystemLog('script-success', 'system', 'Đã cập nhật lại nội dung tóm tắt #' + (index+1) + '.');
             }
         } catch (error) {
