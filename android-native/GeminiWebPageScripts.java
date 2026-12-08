@@ -13,13 +13,13 @@ final class GeminiWebPageScripts {
           const text=el=>String(el?.innerText||el?.textContent||el?.getAttribute("aria-label")||"").trim();
           const fold=s=>String(s||"").normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").replace(/đ/g,"d").toLowerCase().replace(/\\s+/g," ").trim();
           const slug=s=>{const key=fold(s).replace(/^gemini[-\\s]+/,"").replace(/[^a-z0-9._-]+/g,"-").replace(/^-+|-+$/g,"").slice(0,110);return key?"gemini-"+key:"";};
-          const effort=s=>({low:"low",thap:"low",medium:"medium","trung binh":"medium",high:"high",cao:"high",standard:"standard","tieu chuan":"standard",extended:"extended","mo rong":"extended","extended thinking":"extended","suy nghi mo rong":"extended"})[fold(s)]||"";
+          const effort=s=>({"thap nhanh chong va hieu qua":"low","trung binh do sau can bang":"medium","cao cuc ky ky luong":"high",low:"low",thap:"low",medium:"medium","trung binh":"medium",high:"high",cao:"high",standard:"standard","tieu chuan":"standard",extended:"extended","mo rong":"extended","extended thinking":"extended","suy nghi mo rong":"extended"})[fold(s)]||"";
           const label=el=>{
             if(!el)return "";
-            const primary=el.querySelector(".picker-primary-text,[data-test-id='primary-text'],.item-label");
+            const primary=el.querySelector(".picker-primary-text,[data-test-id='primary-text'],.item-label,.label");
             if(primary&&text(primary))return text(primary).split("\\n")[0].trim();
             const copy=el.cloneNode(true);
-            all("mat-icon,svg,[aria-hidden='true'],.picker-secondary-text",copy).forEach(n=>n.remove());
+            all("mat-icon,svg,[aria-hidden='true'],.picker-secondary-text,.google-symbols,.material-symbols-outlined",copy).forEach(n=>n.remove());
             return text(copy).split("\\n").find(s=>s.trim())?.trim()||el.getAttribute("aria-label")||"";
           };
           const enabled=el=>visible(el)&&!el.closest("[disabled],[aria-disabled='true']")&&!el.querySelector("[data-mat-icon-name='lock'],mat-icon[fonticon='lock']")&&!all("mat-icon,.google-symbols",el).some(n=>fold(text(n))==="lock")&&!/^(upgrade|nang cap)\\b/.test(fold(label(el)));
@@ -46,8 +46,8 @@ final class GeminiWebPageScripts {
             const panels=all("gem-menu,.cdk-overlay-pane,.mat-mdc-menu-panel,[role='menu'],[role='listbox']").filter(visible);
             const control=picker?.control?.getAttribute("aria-controls"),controlled=control&&document.getElementById(control);
             if(visible(controlled))panels.push(controlled);
-            const selector="gem-menu-item,button,[role='menuitem'],[role='menuitemradio'],[role='option'],[role='radio'],mat-expansion-panel-header";
-            return [...new Set(panels.flatMap(p=>all(selector,p)))].filter(visible);
+            const selector="gem-menu-item,button,[role='menuitem'],[role='menuitemradio'],[role='menuitemcheckbox'],[role='option'],[role='radio'],mat-expansion-panel-header";
+            return [...new Set(panels.length?panels.flatMap(p=>all(selector,p)):all("gem-menu-item,[role='menuitem'],[role='menuitemradio'],[role='option']"))].filter(visible);
           };
           const isThinkingHeader=el=>el.getAttribute("value")==="thinking_level"||/^(thinking level|muc do suy nghi|muc suy nghi|cap do tu duy)/.test(fold(label(el)));
           const keyOf=(el,kind)=>kind==="thinking"?(effort(el.getAttribute("value"))||effort(label(el))):slug(label(el));
@@ -56,6 +56,7 @@ final class GeminiWebPageScripts {
             const nodes=menuNodes().filter(el=>{
               if(!enabled(el))return false;
               const key=keyOf(el,kind),title=fold(label(el));
+              if(kind==='model'&&el.matches('button')&&!el.matches('[role=menuitem],[role=menuitemradio],[role=option]')&&!el.closest('gem-menu-item')&&!el.querySelector('.picker-primary-text,[data-test-id=primary-text]'))return false;
               return !!key&&(kind==="thinking"||(!effort(label(el))&&!isThinkingHeader(el)&&!/^(auto model selection|tu dong chon|chon mo hinh thong minh|close|dong|back|quay lai)$/.test(title)));
             });
             return nodes.filter(el=>!nodes.some(other=>other!==el&&other.contains(el)&&keyOf(other,kind)===keyOf(el,kind)));
@@ -130,7 +131,7 @@ final class GeminiWebPageScripts {
               return {id,text:networkComplete?s.raw:domComplete?rendered:s.raw||rendered,busy:generating,done:networkComplete||domComplete,error:s.error,cancelled:s.cancelled};
             },
             complete(id){if(api.state?.id===id)api.state.complete=true;},
-            cancel(id){const s=api.state;if(s?.id!==id)return false;s.cancelled=true;stop()?.click();return true;}
+            cancel(id){const s=api.state;if(s?.id!==id)return false;s.cancelled=true;stop()?.click();try{s.xhr?.abort();}catch{}return true;}
           };
           // Observe only this page's own response to the just-submitted request.
           // No requests are synthesized, and no cookies, headers or auth tokens are read.
@@ -160,6 +161,7 @@ final class GeminiWebPageScripts {
           XMLHttpRequest.prototype.send=function(){
             const xhr=this,s=claim(urls.get(xhr));
             if(s){
+              s.xhr=xhr;
               xhr.addEventListener("progress",()=>{try{update(s,xhr.responseText);}catch{}});
               xhr.addEventListener("load",()=>{if(s.cancelled||s.complete)return;if(xhr.status>=200&&xhr.status<300){try{s.networkDone=update(s,xhr.responseText);}catch{}}else s.error="HTTP "+xhr.status;});
               for(const event of ["error","abort","timeout"])xhr.addEventListener(event,()=>{if(!s.cancelled&&!s.complete)s.error=event.toUpperCase();});

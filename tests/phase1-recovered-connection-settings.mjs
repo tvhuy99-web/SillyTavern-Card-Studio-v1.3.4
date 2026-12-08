@@ -290,4 +290,36 @@ assert.ok(find(ai.render(), x => x.props['data-sts-aistudio-model-status']));
 byText(openOptions(ai), 'Xóa danh sách model AI Studio').props.onClick();
 assert.ok(ai.calls.some(x => x[0] === 'clear-ai'));
 
+const web=harness({source:'gemini_web'});
+const webModels=[{id:'gemini-fast',name:'Fast'},{id:'gemini-pro',name:'Pro'}];
+const webCalls=[];
+const beforeWebCap=globalThis.Capacitor;
+try{
+  globalThis.Capacitor={
+    getPlatform:()=> 'android',
+    nativePromise:async(plugin,method,params)=>{
+      webCalls.push({plugin,method,params});
+      return method==='listModels'?{models:webModels}:{visible:params?.visible??false};
+    }
+  };
+  await byText(web.render(),'Mở Google / Gemini Web để đăng nhập').props.onClick();
+  await byText(web.render(),'Tải mô hình').props.onClick();
+  const chatModel=byLabel(web.render(),'Model Trò chuyện');
+  assert.deepEqual(chatModel.props.options.map(x=>x.value),['auto','gemini-fast','gemini-pro']);
+  chatModel.props.onChange({target:{value:'gemini-pro'}});
+  byLabel(web.render(),'Mức suy nghĩ Trò chuyện').props.onChange({target:{value:'high'}});
+  byText(web.render(),'API phụ').props.onClick();
+  const taskModel=byLabel(web.render(),'Model Công việc');
+  assert.deepEqual(taskModel.props.options,chatModel.props.options,'one account catalog');
+  taskModel.props.onChange({target:{value:'gemini-fast'}});
+  byLabel(web.render(),'Mức suy nghĩ Công việc').props.onChange({target:{value:'low'}});
+  byText(web.render(),'Áp dụng').props.onClick();
+  assert.equal(web.getSaved().gemini_web_model,'gemini-pro');
+  assert.equal(web.getSaved().gemini_web_tool_model,'gemini-fast');
+  assert.equal(web.getSaved().gemini_web_thinking,'high');
+  assert.equal(web.getSaved().gemini_web_tool_thinking,'low');
+  assert.equal(webCalls.filter(c=>c.method==='listModels').length,1);
+  assert.ok(webCalls.every(c=>c.plugin==='GeminiWebText'));
+}finally{globalThis.Capacitor=beforeWebCap;}
+
 console.log('P09 connection settings (2-tab API chính / API phụ): profile initialization, all providers, draft inputs, Proxy protocol, race protection, Apply, lazy binding, Ping, AI Studio clear: OK');

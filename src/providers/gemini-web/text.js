@@ -1,4 +1,4 @@
-import { requireNativePromiseBridge, awaitNativeDeadline, acquireNativeListener, releaseNativeListener } from '../../platform/android/native-bridge.js';
+import { getNativePromiseBridge, awaitNativeDeadline, acquireNativeListener, releaseNativeListener } from '../../platform/android/native-bridge.js';
 
 const PLUGIN='GeminiWebText';
 const CACHE='sts_gemini_web_model_list';
@@ -9,7 +9,8 @@ export const GEMINI_WEB_THINKING_LEVELS=Object.freeze([
 ]);
 
 function native(host=globalThis) {
-  const cap=requireNativePromiseBridge(host);
+  const cap=getNativePromiseBridge(host);
+  if(!cap)throw Error('Gemini Web chỉ hoạt động trong APK Android có hỗ trợ GeminiWebText.');
   return (method,args={})=>cap.nativePromise(PLUGIN,method,args);
 }
 export function openGeminiWebSession(host=globalThis) {
@@ -86,7 +87,7 @@ export function createGeminiWebTextProvider({host=globalThis,requestTimeoutMs=81
   async function* stream(options){
     const requestId=makeId(),outer=options.signal;
     if(outer?.aborted)throw new DOMException('Stopped','AbortError');
-    const plugin=requireNativePromiseBridge(host).Plugins?.[PLUGIN];
+    const plugin=getNativePromiseBridge(host)?.Plugins?.[PLUGIN];
     if(!plugin?.addListener){yield {text:await run({...options,requestId}),replaceText:true};return;}
     const controller=new AbortController(),signal=controller.signal;
     let pending=null,wake=null,done=false,error=null,final='',last='';
