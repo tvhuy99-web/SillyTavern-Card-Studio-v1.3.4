@@ -8,16 +8,19 @@ function uiAction(set, action, message) {
   };
 }
 export function createCharacterMutations({ get, set, repositories, prepareRecord, revokeAvatar, parseCharacter, run = createSerialQueue() }) {
-  const importCharacterStrict = (file, guard = () => {}) => run(async () => {
+  const importCharacterStrict = (file, guard = () => {}, { name, createOnly = false } = {}) => run(async () => {
     guard();
     const selected = get().activeCharacterFileName;
     const { card, avatarUrl, avatarFile } = await parseCharacter(file);
-    const next = { card, fileName: file.name, avatarUrl, avatarFile };
+    const next = { card: name === undefined ? card : { ...card, name }, fileName: file.name, avatarUrl, avatarFile };
     let committed = false;
     try {
       const record = await prepareRecord(next);
       guard();
-      await repositories.characters.put(record);
+      if (createOnly) {
+        if (get().characters.some(item => item.fileName === next.fileName)) throw Error('Tên nhân vật đã tồn tại.');
+        await repositories.characters.add(record);
+      } else await repositories.characters.put(record);
       committed = true;
       let previousAvatar;
       let canSelect = true;
@@ -89,12 +92,16 @@ export function createPersonaMutations({ get, set, repositories, resolveActive, 
     deletePersona: uiAction(set, id => deletePersonaStrict(id), 'Failed to delete persona') };
 }
 export function createPresetMutations({ get, set, repositories, normalize, defaultPreset, clone, parsePreset, run = createSerialQueue() }) {
-  const importPresetStrict = (file, { select = false, guard = () => {} } = {}) => run(async () => {
+  const importPresetStrict = (file, { select = false, guard = () => {}, name, createOnly = false } = {}) => run(async () => {
     guard();
     const selected = get().activePresetName;
-    const next = normalize(await parsePreset(file));
+    const parsed = await parsePreset(file);
+    const next = normalize(name === undefined ? parsed : { ...parsed, name });
     guard();
-    await repositories.presets.put(next);
+    if (createOnly) {
+      if (get().presets.some(item => item.name === next.name)) throw Error('Tên Preset đã tồn tại.');
+      await repositories.presets.add(next);
+    } else await repositories.presets.put(next);
     let canSelect = true;
     try { guard(); } catch { canSelect = false; }
     set(state => {

@@ -1,3 +1,4 @@
+import { createJsonImportDialog } from '../../../ui/components/json-import-dialog.js';
 import { createChoiceSelect } from "../../../ui/components/dialog-focus.js";
 import { filterLorebookEntries, deleteSelectedLorebookEntries, pruneExhaustedLorebookLinks } from "../entry-deletion.js";
 
@@ -93,6 +94,7 @@ export function createLorebookUploadControl(getDependencies) {
 
 export function createLorebookLibrary(getDependencies) {
   const ChoiceSelect = createChoiceSelect(getDependencies);
+  const JsonImportDialog = createJsonImportDialog(getDependencies);
   return function LorebookLibrary() {
     const {
       FileNameDialog,
@@ -108,6 +110,7 @@ export function createLorebookLibrary(getDependencies) {
       lorebooks,
       error,
       loadLorebooks,
+      importLorebookStrict,
       createLorebook,
       renameLorebook,
       updateLorebook,
@@ -161,6 +164,7 @@ export function createLorebookLibrary(getDependencies) {
     const [mergeSourceId, setMergeSourceId] = (0, react.useState)("");
     const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = (0, react.useState)(false);
     const [filterMode, setFilterMode] = (0, react.useState)("all");
+    const [isJsonImportOpen, setIsJsonImportOpen] = react.useState(false);
 
     const fileInputRef = (0, react.useRef)(null);
     const menuRef = (0, react.useRef)(null);
@@ -371,6 +375,11 @@ export function createLorebookLibrary(getDependencies) {
     return (0, jsxRuntime.jsxs)("div", {
       className: "max-w-4xl mx-auto space-y-5",
       children: [
+        isJsonImportOpen && jsxRuntime.jsx(JsonImportDialog, {
+          onClose: () => setIsJsonImportOpen(false),
+          onImport: async (file, name) => { const record = await importLorebookStrict(file, name); setSelectedId(record.name); },
+          showToast
+        }),
         (0, jsxRuntime.jsxs)("div", {
           className: "bg-slate-800/50 p-4 rounded-xl border border-slate-700/60 space-y-3",
           children: [
@@ -456,6 +465,13 @@ export function createLorebookLibrary(getDependencies) {
                           onClick: () => runMenuAction(() => fileInputRef.current?.click()),
                           className: "w-full text-left px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-800",
                           children: "Nhập"
+                        }),
+                        (0, jsxRuntime.jsx)("button", {
+                          type: "button",
+                          role: "menuitem",
+                          onClick: () => runMenuAction(() => setIsJsonImportOpen(true)),
+                          className: "w-full text-left px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-800",
+                          children: "Nhập JSON"
                         }),
                         (0, jsxRuntime.jsx)("button", {
                           type: "button",

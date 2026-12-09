@@ -1,9 +1,11 @@
+import { createJsonImportDialog } from '../../../ui/components/json-import-dialog.js';
 import { createChoiceSelect } from "../../../ui/components/dialog-focus.js";
 import { createBulkDeleteDialog } from "../../../ui/components/bulk-delete-dialog.js";
 import { getFilteredPromptRows, PROMPT_FILTER_OPTIONS } from "./prompt-manager.js";
 
 export function createPresetScreen(getDependencies) {
   const ChoiceSelect = createChoiceSelect(getDependencies);
+  const JsonImportDialog = createJsonImportDialog(getDependencies);
   const BulkDeleteDialog = createBulkDeleteDialog(getDependencies);
   return function PresetScreen() {
     const {
@@ -24,6 +26,7 @@ export function createPresetScreen(getDependencies) {
       isLoading,
       error,
       addPreset,
+      importPresetStrict,
       deleteActivePreset,
       updatePresetByName,
       updateActivePreset,
@@ -40,6 +43,7 @@ export function createPresetScreen(getDependencies) {
     const [isBulkDeleteOpen, setIsBulkDeleteOpen] = (0, react.useState)(false);
     const [promptFilterMode, setPromptFilterMode] = (0, react.useState)("all");
     const [promptListVersion, setPromptListVersion] = (0, react.useState)(0);
+    const [isJsonImportOpen, setIsJsonImportOpen] = react.useState(false);
     const fileInputRef = (0, react.useRef)(null);
     const menuRef = (0, react.useRef)(null);
     const optionsButtonRef = (0, react.useRef)(null);
@@ -117,6 +121,11 @@ export function createPresetScreen(getDependencies) {
     return (0, jsxRuntime.jsxs)("div", {
       className: "max-w-4xl mx-auto space-y-5",
       children: [
+        isJsonImportOpen && jsxRuntime.jsx(JsonImportDialog, {
+          onClose: () => setIsJsonImportOpen(false),
+          onImport: (file, name) => importPresetStrict(file, { name, createOnly: true, select: true }),
+          showToast
+        }),
         (0, jsxRuntime.jsxs)("div", {
           className: "bg-slate-800/50 p-4 rounded-xl border border-slate-700/60 space-y-3",
           children: [
@@ -183,6 +192,13 @@ export function createPresetScreen(getDependencies) {
                           onClick: () => runMenuAction(() => fileInputRef.current?.click()),
                           className: "w-full text-left px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-800",
                           children: "Nhập"
+                        }),
+                        (0, jsxRuntime.jsx)("button", {
+                          type: "button",
+                          role: "menuitem",
+                          onClick: () => runMenuAction(() => setIsJsonImportOpen(true)),
+                          className: "w-full text-left px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-800",
+                          children: "Nhập JSON"
                         }),
                         (0, jsxRuntime.jsx)("button", {
                           type: "button",

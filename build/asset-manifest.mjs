@@ -119,6 +119,7 @@ export const copiedAssets = Object.freeze([
   Object.freeze(['src/ui/components/input-controls.js', 'assets/recovered/ui/components/input-controls.js']),
   Object.freeze(['src/features/chat/ui/chat-controls.js', 'assets/recovered/features/chat/ui/chat-controls.js']),
   Object.freeze(['src/ui/components/file-name-dialog.js', 'assets/recovered/ui/components/file-name-dialog.js']),
+  Object.freeze(['src/ui/components/json-import-dialog.js', 'assets/recovered/ui/components/json-import-dialog.js']),
   Object.freeze(['src/runtime/card-runtime/core-builder.js', 'assets/card-runtime-core-builder-v1.3.6.js']),
   Object.freeze(['src/runtime/card-runtime/renderer.js', 'assets/card-runtime-renderer-v1.3.6.js']),
   Object.freeze(['src/runtime/card-runtime/renderer/bootstrap.js', 'assets/renderer/bootstrap.js']),

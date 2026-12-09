@@ -79,6 +79,7 @@ function createFakeReact(initialStates = []) {
     'Gộp',
     'Bỏ áp dụng toàn cầu',
     'Nhập',
+    'Nhập JSON',
     'Xuất',
     'Xóa',
     'Xóa tất cả',

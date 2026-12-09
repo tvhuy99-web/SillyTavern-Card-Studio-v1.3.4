@@ -1,3 +1,4 @@
+import { createJsonImportDialog } from '../../../ui/components/json-import-dialog.js';
 import { createChoiceSelect } from '../../../ui/components/dialog-focus.js';
 const CHARACTER_TABS = [
   { id: "basic", label: "Cơ bản" },
@@ -8,6 +9,7 @@ const CHARACTER_TABS = [
 
 export function createCharacterScreen(getDependencies) {
   const ChoiceSelect = createChoiceSelect(getDependencies);
+  const JsonImportDialog = createJsonImportDialog(getDependencies);
   return function CharacterScreen() {
     const {
       CharacterDetailSections,
@@ -27,6 +29,7 @@ export function createCharacterScreen(getDependencies) {
       isLoading,
       error,
       loadCharacter,
+      importCharacterStrict,
       deleteActiveCharacter,
       updateActiveCharacter,
       createNewCharacter,
@@ -45,6 +48,7 @@ export function createCharacterScreen(getDependencies) {
     const [draftCard, setDraftCard] = (0, react.useState)(emptyCharacterCard);
     const [draftAvatarUrl, setDraftAvatarUrl] = (0, react.useState)(null);
     const [draftAvatarFile, setDraftAvatarFile] = (0, react.useState)(null);
+    const [isJsonImportOpen, setIsJsonImportOpen] = react.useState(false);
 
     if (typeof react.useEffect === "function") {
       (0, react.useEffect)(() => {
@@ -166,6 +170,11 @@ export function createCharacterScreen(getDependencies) {
     return (0, jsxRuntime.jsxs)("div", {
       className: "max-w-4xl mx-auto space-y-5",
       children: [
+        isJsonImportOpen && jsxRuntime.jsx(JsonImportDialog, {
+          onClose: () => setIsJsonImportOpen(false),
+          onImport: (file, name) => importCharacterStrict(file, undefined, { name, createOnly: true }),
+          showToast
+        }),
         (0, jsxRuntime.jsxs)("div", {
           className: "bg-slate-800/50 p-4 rounded-xl border border-slate-700/60 space-y-3",
           children: [
@@ -224,6 +233,13 @@ export function createCharacterScreen(getDependencies) {
                           onClick: () => runMenuAction(() => fileInputRef.current?.click()),
                           className: "w-full text-left px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-800",
                           children: "Nhập"
+                        }),
+                        (0, jsxRuntime.jsx)("button", {
+                          type: "button",
+                          role: "menuitem",
+                          onClick: () => runMenuAction(() => setIsJsonImportOpen(true)),
+                          className: "w-full text-left px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-800",
+                          children: "Nhập JSON"
                         }),
                         (0, jsxRuntime.jsx)("button", {
                           type: "button",

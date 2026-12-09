@@ -71,7 +71,7 @@ function createFakeReact(initialStates = []) {
   assert.ok(select, 'Character selector dropdown must exist');
 
   const menuItems = nodes.filter(n => n.type === 'button' && n.props.role === 'menuitem').map(n => n.props.children);
-  assert.deepEqual(menuItems, ['Tạo mới', 'Nhập', 'Xuất', 'Xóa']);
+  assert.deepEqual(menuItems, ['Tạo mới', 'Nhập', 'Nhập JSON', 'Xuất', 'Xóa']);
 
   const tabs = nodes.filter(n => n.type === 'button' && n.props.role === 'tab').map(n => n.props.children);
   assert.deepEqual(tabs, ['Cơ bản', 'Hội thoại & Kịch bản', 'Sổ tay & RPG', 'Nâng cao']);

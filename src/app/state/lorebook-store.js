@@ -33,6 +33,14 @@ export function createLorebookStore({ createStore, immer, repository, parseLoreb
         finally { set(state => { state.isLoading = false; }); }
       });
     },
+    importLorebookStrict: (file, name) => run(async () => {
+      const parsed = await parseLorebook(file);
+      if (get().lorebooks.some(item => item.name === name)) throw Error('Tên sổ tay đã tồn tại.');
+      const record = { ...parsed, name, book: { ...parsed.book, name } };
+      await repository.add(record);
+      set(state => { state.lorebooks.push(record); state.error = ''; });
+      return record;
+    }),
     ...createLorebookMutations({ get, set, repository, run }),
   })));
 }

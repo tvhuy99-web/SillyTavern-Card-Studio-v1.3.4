@@ -77,6 +77,7 @@ function createFakeReact(initialStates = []) {
     'Nhân bản',
     'Đổi tên',
     'Nhập',
+    'Nhập JSON',
     'Xuất',
     'Xóa',
     'Xóa tất cả',
