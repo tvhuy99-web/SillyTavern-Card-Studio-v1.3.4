@@ -299,7 +299,7 @@ try{
     getPlatform:()=> 'android',
     nativePromise:async(plugin,method,params)=>{
       webCalls.push({plugin,method,params});
-      return method==='listModels'?{models:params.webMode==='task'?[{id:'gemini-task-pro',name:'Task Pro'}]:webModels,webMode:params.webMode,temporary:true}:method==='getDiagnostics'?{entries:[{stage:'MODEL_VERIFY',requestId:'sample',detail:{ok:false}}]}:{visible:params?.visible??false};
+      return method==='listModels'?{models:params.webMode==='task'?[{id:'gemini-task-pro',name:'Task Pro'}]:webModels,thinkingLevels:params.webMode==='task'?[]:[{id:'low',name:'Thấp'},{id:'high',name:'Cao'}],webMode:params.webMode,temporary:params.webMode==='chat'}:method==='getDiagnostics'?{entries:[{stage:'MODEL_VERIFY',requestId:'sample',detail:{ok:false}}]}:{visible:params?.visible??false};
     }
   };
   await byText(web.render(),'Mở Google / Gemini Web để đăng nhập').props.onClick();
@@ -312,7 +312,7 @@ try{
   const taskModel=byLabel(web.render(),'Model Gemini Web · Công việc');
   assert.deepEqual(taskModel.props.options.map(x=>x.value),['auto','gemini-task-pro']);
   taskModel.props.onChange({target:{value:'gemini-task-pro'}});
-  byLabel(web.render(),'Mức suy nghĩ Gemini Web').props.onChange({target:{value:'high'}});
+  assert.equal(find(web.render(),x=>x.props?.label==='Mức suy nghĩ Gemini Web'),undefined);
   await byText(web.render(),'Nhật ký Gemini Web').props.onClick();
   assert.ok(find(web.render(),x=>x.props?.['aria-label']==='Nhật ký Gemini Web'&&x.props.value.includes('MODEL_VERIFY')));
   byText(web.render(),'Đóng nhật ký').props.onClick();
@@ -320,12 +320,14 @@ try{
   const auxModel=byLabel(web.render(),'Model Gemini Web · Trò chuyện');
   assert.deepEqual(auxModel.props.options.map(x=>x.value),['auto','gemini-fast','gemini-pro']);
   auxModel.props.onChange({target:{value:'gemini-fast'}});
-  byLabel(web.render(),'Mức suy nghĩ Gemini Web').props.onChange({target:{value:'low'}});
+  const chatThink=byLabel(web.render(),'Mức suy nghĩ Gemini Web');
+  assert.deepEqual(chatThink.props.options.map(x=>x.value),['default','low','high']);
+  chatThink.props.onChange({target:{value:'low'}});
   byText(web.render(),'Áp dụng').props.onClick();
   assert.equal(web.getSaved().gemini_web_model,'gemini-task-pro');
   assert.equal(web.getSaved().gemini_web_mode,'task');
   assert.equal(web.getSaved().gemini_web_tool_model,'gemini-fast');
-  assert.equal(web.getSaved().gemini_web_thinking,'high');
+  assert.equal(web.getSaved().gemini_web_thinking,'default');
   assert.equal(web.getSaved().gemini_web_tool_thinking,'low');
   assert.deepEqual(webCalls.filter(c=>c.method==='listModels').map(c=>c.params.webMode),['chat','task']);
   assert.ok(webCalls.every(c=>c.plugin==='GeminiWebText'));

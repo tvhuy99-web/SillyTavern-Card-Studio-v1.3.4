@@ -32,7 +32,7 @@ import java.util.function.Consumer;
 
 @CapacitorPlugin(name = "GeminiWebText")
 public class GeminiWebTextPlugin extends Plugin {
-    private static final long GENERATION_MS = 600_000L, PAGE_MS = 45_000L, PICKER_MS = 12_000L, POLL_MS = 600L;
+    private static final long GENERATION_MS = 600_000L, PAGE_MS = 45_000L, PICKER_MS = 12_000L, POLL_MS = 200L;
     private static final int CHUNK_SIZE = 2000;
     private static final String PREFS_NAME = "gemini_web_page_preferences";
     private static final String PREFS_SHOW_PAGE = "show_gemini_web_page";
@@ -424,19 +424,54 @@ public class GeminiWebTextPlugin extends Plugin {
             trace(j, "CATALOG_OPTIONS", details);
             int next = models.length() > 0 && signature.equals(previous) ? stable + 1 : 0;
             if (next >= 2) {
-                eval(j, "close()", ignored -> later(j, 300, () -> eval(j, "probe()", probe -> {
-                    trace(j, "CATALOG_MODE_CONFIRM", probe);
-                    boolean tempOk = !j.requiresTemporary() || probe.optBoolean("temporary");
-                    boolean modeOk = "chat".equals(j.mode) ? probe.optBoolean("temporary") : j.mode.equals(probe.optString("mode"));
-                    if (!tempOk || !modeOk) { fail(j, "GEMINI_WEB_MODE_CHANGED"); return; }
-                    JSObject result = new JSObject();
-                    result.put("models", models);
-                    result.put("webMode", j.mode);
-                    result.put("temporary", probe.optBoolean("temporary"));
-                    success(j, result);
-                })));
+                catalogThinking(j, models);
             } else later(j, 250, () -> catalogPoll(j, deadline, signature, next));
         });
+    }
+
+    private void catalogThinking(Job j, JSONArray models) {
+        evaluate("hasThinkingControl()", raw -> {
+            if (!owns(j)) return;
+            if (!"true".equals(raw)) {
+                finishCatalog(j, models, new JSONArray());
+                return;
+            }
+            eval(j, "open('thinking')", opened -> {
+                if (!opened.optBoolean("ok")) {
+                    finishCatalog(j, models, new JSONArray());
+                    return;
+                }
+                catalogThinkingPoll(j, models, SystemClock.elapsedRealtime() + 2_500L);
+            });
+        });
+    }
+
+    private void catalogThinkingPoll(Job j, JSONArray models, long deadline) {
+        if (SystemClock.elapsedRealtime() >= deadline) {
+            finishCatalog(j, models, new JSONArray());
+            return;
+        }
+        evaluate("options('thinking')", raw -> {
+            if (!owns(j)) return;
+            JSONArray levels = array(raw);
+            if (levels.length() > 0) finishCatalog(j, models, levels);
+            else later(j, 250, () -> catalogThinkingPoll(j, models, deadline));
+        });
+    }
+
+    private void finishCatalog(Job j, JSONArray models, JSONArray thinkingLevels) {
+        eval(j, "close()", ignored -> later(j, 300, () -> eval(j, "probe()", probe -> {
+            trace(j, "CATALOG_MODE_CONFIRM", probe);
+            boolean tempOk = !j.requiresTemporary() || probe.optBoolean("temporary");
+            boolean modeOk = "chat".equals(j.mode) ? probe.optBoolean("temporary") : j.mode.equals(probe.optString("mode"));
+            if (!tempOk || !modeOk) { fail(j, "GEMINI_WEB_MODE_CHANGED"); return; }
+            JSObject result = new JSObject();
+            result.put("models", models);
+            result.put("thinkingLevels", thinkingLevels);
+            result.put("webMode", j.mode);
+            result.put("temporary", probe.optBoolean("temporary"));
+            success(j, result);
+        })));
     }
 
     private void select(Job j, String kind, String key, Runnable next) {
@@ -445,6 +480,22 @@ public class GeminiWebTextPlugin extends Plugin {
             next.run();
             return;
         }
+        if ("thinking".equals(kind) && "task".equals(j.mode)) {
+            evaluate("hasThinkingControl()", raw -> {
+                if (!owns(j)) return;
+                if (!"true".equals(raw)) {
+                    trace(j, "THINKING_UNSUPPORTED_SKIPPED", detail("mode", j.mode));
+                    next.run();
+                    return;
+                }
+                selectControl(j, kind, key, next);
+            });
+            return;
+        }
+        selectControl(j, kind, key, next);
+    }
+
+    private void selectControl(Job j, String kind, String key, Runnable next) {
         String args = quote(kind) + "," + quote(key);
         eval(j, "verify(" + args + ")", current -> {
             trace(j, kind.toUpperCase() + "_INITIAL", current);
@@ -454,7 +505,15 @@ public class GeminiWebTextPlugin extends Plugin {
     }
 
     private void openForSelect(Job j, String kind, String key, long deadline, Runnable next) {
-        if (SystemClock.elapsedRealtime() >= deadline) { selectionFailure(j, kind); return; }
+        if (SystemClock.elapsedRealtime() >= deadline) {
+            if ("thinking".equals(kind)) {
+                trace(j, "THINKING_UNSUPPORTED_SKIPPED", detail("reason", "OPEN_TIMEOUT"));
+                eval(j, "close()", ignored -> next.run());
+                return;
+            }
+            selectionFailure(j, kind);
+            return;
+        }
         eval(j, "open(" + quote(kind) + ")", opened -> {
             trace(j, kind.toUpperCase() + "_OPEN", opened);
             if (!opened.optBoolean("ok")) { later(j, 350, () -> openForSelect(j, kind, key, deadline, next)); return; }
@@ -463,7 +522,15 @@ public class GeminiWebTextPlugin extends Plugin {
     }
 
     private void chooseWhenReady(Job j, String kind, String key, long deadline, Runnable next) {
-        if (SystemClock.elapsedRealtime() >= deadline) { selectionFailure(j, kind); return; }
+        if (SystemClock.elapsedRealtime() >= deadline) {
+            if ("thinking".equals(kind)) {
+                trace(j, "THINKING_UNSUPPORTED_SKIPPED", detail("reason", "OPTIONS_EMPTY"));
+                eval(j, "close()", ignored -> next.run());
+                return;
+            }
+            selectionFailure(j, kind);
+            return;
+        }
         evaluate("options(" + quote(kind) + ")", raw -> {
             if (!owns(j)) return;
             JSONArray options = array(raw);
@@ -564,7 +631,7 @@ public class GeminiWebTextPlugin extends Plugin {
             if (j.last.isBlank() && !text.isBlank()) trace(j, "FIRST_DATA", detail("length", String.valueOf(text.length())));
             boolean textChanged = !text.isBlank() && !text.equals(j.last);
             boolean reasoningChanged = !reasoning.isEmpty() && !reasoning.equals(j.lastReasoning);
-            if (textChanged || (reasoningChanged && !j.last.isBlank())) {
+            if (textChanged || reasoningChanged) {
                 if (!text.isBlank()) j.last = text;
                 if (!reasoning.isEmpty()) j.lastReasoning = reasoning;
                 JSObject event = new JSObject();

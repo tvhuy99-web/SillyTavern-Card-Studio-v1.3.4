@@ -2,7 +2,7 @@ import { createChoiceSelect } from '../components/dialog-focus.js';
 import { buildProbeTarget, createModelTestButton } from './model-test-button.js';
 import { useConnectionSettings } from './settings-controller.js';
 import { openAiStudioSession } from '../../providers/aistudio/text.js';
-import { DEFAULT_GEMINI_WEB_MODEL, GEMINI_WEB_THINKING_LEVELS, GEMINI_WEB_MODES, normalizeGeminiWebMode } from '../../providers/gemini-web/text.js';
+import { DEFAULT_GEMINI_WEB_MODEL, DEFAULT_GEMINI_WEB_THINKING, GEMINI_WEB_THINKING_LEVELS, GEMINI_WEB_MODES, normalizeGeminiWebMode } from '../../providers/gemini-web/text.js';
 
 const THINKING_LEVELS = [
   { value: 'default', label: 'Mặc định theo trang web (AI Studio)' },
@@ -95,7 +95,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
       aiStudioVisible,
       aiStudioVisibilityBusy,
       changeAiStudioVisibility,
-      geminiWebModels,geminiWebLoading,geminiWebStatus,geminiWebVisible,geminiWebVisibilityBusy,loadGeminiWebModels,clearGeminiWebModels,changeGeminiWebVisibility,geminiWebLog,geminiWebLogOpen,setGeminiWebLogOpen,refreshGeminiWebLog,clearGeminiWebLog,
+      geminiWebModels,geminiWebThinkingLevels,geminiWebLoading,geminiWebStatus,geminiWebVisible,geminiWebVisibilityBusy,loadGeminiWebModels,clearGeminiWebModels,changeGeminiWebVisibility,geminiWebLog,geminiWebLogOpen,setGeminiWebLogOpen,refreshGeminiWebLog,clearGeminiWebLog,
       applySettings,
     } = useConnectionSettings({ ...dependencies, react });
 
@@ -498,7 +498,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
 
       if(activeProvider==='gemini_web')return jsxRuntime.jsxs('div',{
         className:'space-y-3 bg-slate-900/50 p-4 rounded-lg border border-slate-700',
-        children:[jsxRuntime.jsx('p',{className:'text-sm text-slate-300',children:'Sử dụng phiên đăng nhập Google tại gemini.google.com. Chế độ Trò chuyện/Công việc là chế độ trên trang Gemini, không phải API chính/phụ. Chỉ gửi trong cuộc trò chuyện tạm thời đã xác nhận.'}),
+        children:[
           jsxRuntime.jsx('button',{type:'button',disabled:geminiWebVisibilityBusy,onClick:()=>changeGeminiWebVisibility(true,true),className:'w-full rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white',children:'Mở Google / Gemini Web để đăng nhập'}),
           jsxRuntime.jsxs('label',{className:'flex items-center gap-3 rounded-lg border border-slate-600 bg-slate-900/60 p-3 cursor-pointer',children:[
             jsxRuntime.jsx('input',{type:'checkbox',checked:geminiWebVisible,disabled:geminiWebVisibilityBusy,onChange:e=>changeGeminiWebVisibility(e.target.checked),className:'h-5 w-5 accent-indigo-500','aria-label':'Hiển thị trang web Gemini'}),
@@ -510,10 +510,6 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
       return jsxRuntime.jsxs('div', {
         className: 'space-y-3 bg-slate-900/50 p-4 rounded-lg border border-slate-700',
         children: [
-          jsxRuntime.jsx('p', {
-            className: 'text-sm text-slate-300',
-            children: 'Sử dụng phiên đăng nhập Google AI Studio trực tiếp trên thiết bị.',
-          }),
           jsxRuntime.jsx('button', {
             type: 'button',
             onClick: async () => {
@@ -586,7 +582,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
       }
       if(activeProvider==='gemini_web'){
         const options=[DEFAULT_GEMINI_WEB_MODEL,...(geminiWebModels?.[webMode]||[])];
-        if(activeModelValue&&!options.some(m=>m.id===activeModelValue))options.push({id:activeModelValue,name:activeModelValue+' (đã lưu, cần xác nhận trên trang)'});
+        if(activeModelValue&&!options.some(m=>m.id===activeModelValue))options.push({id:activeModelValue,name:activeModelValue});
         return jsxRuntime.jsx(SearchableSelect,{label:'Model Gemini Web · '+(webMode==='task'?'Công việc':'Trò chuyện'),value:activeModelValue,onChange:e=>handleModelChange(e.target.value),options:options.map(m=>({value:m.id,label:m.name})),disabled:geminiWebLoading,testButton:modelTestButton});
       }
       const aiStudioOptions = (aiStudioModels?.length ? aiStudioModels : defaultGeminiModels || []).map(m => (
@@ -838,8 +834,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
                 }),
                 activeProvider==='gemini_web'&&jsxRuntime.jsx(SearchableSelect,{label:'Chế độ trên trang Gemini Web',value:webMode,options:GEMINI_WEB_MODES,onChange:e=>{const mode=normalizeGeminiWebMode(e.target.value);if(mode!==webMode){updateSetting(webModeKey,mode);handleModelChange('auto');updateSetting(webThinkingKey,'default');}}}),
                 renderModelSelector(),
-                activeProvider==='gemini_web'&&jsxRuntime.jsx(SearchableSelect,{label:'Mức suy nghĩ Gemini Web',value:settings[webThinkingKey]||'default',options:GEMINI_WEB_THINKING_LEVELS,onChange:e=>updateSetting(webThinkingKey,e.target.value)}),
-                activeProvider==='gemini_web'&&jsxRuntime.jsx('p',{className:'text-xs text-amber-200',children:'Tải model sau khi chọn chế độ web. Danh sách chỉ thuộc chế độ đó trong cuộc trò chuyện tạm thời. Nếu không xác nhận được chế độ, model hoặc tạm thời, hệ thống dừng trước khi gửi.'}),
+                activeProvider==='gemini_web'&&(()=>{const detected=geminiWebThinkingLevels?.[webMode];const options=Array.isArray(detected)?(detected.length?[DEFAULT_GEMINI_WEB_THINKING,...detected]:[]):(webMode==='task'?[]:GEMINI_WEB_THINKING_LEVELS);if(!options.length)return null;const current=settings[webThinkingKey]||'default';const safeValue=options.some(o=>o.value===current)?current:'default';return jsxRuntime.jsx(SearchableSelect,{label:'Mức suy nghĩ Gemini Web',value:safeValue,options,onChange:e=>updateSetting(webThinkingKey,e.target.value)});})(),
                 activeProvider === 'aistudio' && jsxRuntime.jsx(SearchableSelect, {
                   label: isAuxTab ? 'Mức suy nghĩ API phụ' : 'Mức suy nghĩ API chính',
                   value: settings[isAuxTab ? 'aistudio_tool_thinking' : 'aistudio_thinking'] || 'default',

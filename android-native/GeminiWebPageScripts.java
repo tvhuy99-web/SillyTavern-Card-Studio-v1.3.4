@@ -5,7 +5,7 @@ final class GeminiWebPageScripts {
     static final String INSTALL = """
         (() => {
           "use strict";
-          if (location.origin !== "https://gemini.google.com" || window.__stsGeminiWeb?.version === 10) return;
+          if (location.origin !== "https://gemini.google.com" || window.__stsGeminiWeb?.version === 11) return;
           const all=(selector,root=document)=>Array.from(root.querySelectorAll(selector));
           const visible=el=>!!(el&&el.isConnected&&el.getClientRects().length&&getComputedStyle(el).visibility!=="hidden");
           const first=selectors=>selectors.map(s=>all(s).find(visible)).find(Boolean)||null;
@@ -138,7 +138,7 @@ final class GeminiWebPageScripts {
           const sendButton=()=>first(["button[data-test-id='send-button']","button.send-button",".send-button-container button","button[aria-label='Send message']","button[aria-label='Send']","button[aria-label='Gửi tin nhắn']","button[aria-label='Gửi']"]);
           const stop=()=>first(["button[data-test-id='stop-button']","button.send-button.stop","button[aria-label*='Stop']","button[aria-label*='stop']","button[aria-label*='Dừng']","button[aria-label*='dừng']"]);
           const responses=()=>{
-            for(const selector of ["model-response","[data-message-author-role='model']",".model-response-text"]){
+            for(const selector of ["model-response","[data-message-author-role='model']",".model-response-text",".response-container-content .markdown"]){
               const items=all(selector).filter(visible);if(items.length)return items;
             }return [];
           };
@@ -198,8 +198,9 @@ final class GeminiWebPageScripts {
           };
           const modeSatisfied=mode=>currentMode()===mode&&(mode!=="chat"||temporaryActive());
           const api={
-            version:10,state:null,
+            version:11,state:null,
             probe(){return safePage();},
+            hasThinkingControl(){return enabled(switcher("thinking"))||menuNodes().some(el=>enabled(el)&&isThinkingHeader(el));},
             startTemporary(){
               if(!fresh())return {ok:false,reason:"NOT_FRESH"};
               if(temporaryActive()){
@@ -321,7 +322,8 @@ final class GeminiWebPageScripts {
               const actions=!!actionRoot&&all("button[data-test-id*='copy'],button[aria-label*='Copy'],button[aria-label*='Sao chép'],button[data-test-id='thumb-up-button'],button[aria-label*='Good response'],button[aria-label*='Câu trả lời hay']",actionRoot).some(visible);
               const networkComplete=s.mode==="chat"&&s.networkDone&&!!s.raw;
               const domComplete=!!(rendered&&s.sawBusy&&actions&&!generating);
-              return {id,text:networkComplete?s.raw:domComplete?rendered:s.mode==="task"?rendered:s.raw||rendered,reasoning,busy:generating,done:networkComplete||domComplete,networkDone:s.networkDone,domDone:domComplete,error:s.error,cancelled:s.cancelled};
+              const live=s.mode==="task"?(rendered.length>=s.raw.length?rendered:s.raw):(s.raw.length>=rendered.length?s.raw:rendered);
+              return {id,text:networkComplete?s.raw:domComplete?rendered:live,reasoning,busy:generating,done:networkComplete||domComplete,networkDone:s.networkDone,domDone:domComplete,error:s.error,cancelled:s.cancelled};
             },
             complete(id){if(api.state?.id===id)api.state.complete=true;},
             cancel(id){const s=api.state;if(s?.id!==id)return false;s.cancelled=true;stop()?.click();try{s.xhr?.abort();}catch{}return true;}
@@ -365,7 +367,7 @@ final class GeminiWebPageScripts {
               const s=claim(typeof input==="string"||input instanceof URL?input:input?.url),result=original.apply(this,arguments);
               if(s)result.then(response=>{
                 if(!response.ok){s.error="HTTP "+response.status;return;}
-                return response.clone().text().then(raw=>{s.networkDone=update(s,raw);});
+                const reader=response.clone().body?.getReader?.();if(reader){const dec=new TextDecoder();let buf="";const pump=()=>reader.read().then(({done,value})=>{if(s.cancelled||s.complete){try{reader.cancel();}catch{}return;}if(value){buf+=dec.decode(value,{stream:true});update(s,buf);}if(done){buf+=dec.decode();s.networkDone=update(s,buf)||!!s.raw;return;}return pump();});return pump();}return response.clone().text().then(raw=>{s.networkDone=update(s,raw);});
               }).catch(()=>{if(!s.cancelled&&!s.complete)s.error="FETCH_ERROR";});
               return result;
             };

@@ -2,7 +2,7 @@ package com.tvhuy99.cardstudio;
 
 final class GeminiWebCompletionGate {
     private static final int CONFIRMED_SAMPLES = 4;
-    private static final int FALLBACK_IDLE_SAMPLES = 25;
+    private static final int FALLBACK_IDLE_SAMPLES = 60;
     private String previous = "";
     private int stable;
     private int fallbackStable;

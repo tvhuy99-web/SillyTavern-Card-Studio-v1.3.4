@@ -38,6 +38,7 @@ export function useConnectionSettings({
     storage:{getItem:readSettingRaw,setItem:writeSettingRaw,removeItem:key=>settingsRepository?settingsRepository.remove(key):localStorage.removeItem(key)}
   });
   const [geminiWebModels,setGeminiWebModels]=useState(()=>({chat:geminiWebCatalog.current.read('chat'),task:geminiWebCatalog.current.read('task')}));
+  const [geminiWebThinkingLevels,setGeminiWebThinkingLevels]=useState(()=>({chat:geminiWebCatalog.current.readThinking('chat'),task:geminiWebCatalog.current.readThinking('task')}));
   const [geminiWebLog,setGeminiWebLog]=useState('');
   const [geminiWebLogOpen,setGeminiWebLogOpen]=useState(false);
   const [geminiWebLoading,setGeminiWebLoading]=useState(false);
@@ -137,16 +138,28 @@ export function useConnectionSettings({
     const request={};geminiWebTask.current=request;
     setGeminiWebLoading(true);setGeminiWebStatus('Đang đọc menu mô hình trực tiếp từ Gemini Web...');
     try{
-      const {models}=await geminiWebCatalog.current.load(mode);
+      const {models,thinkingLevels}=await geminiWebCatalog.current.load(mode);
       if(geminiWebTask.current!==request)return;
-      setGeminiWebModels(previous=>({...previous,[mode]:models}));setGeminiWebStatus('Đã tải '+models.length+' mô hình chế độ '+(mode==='task'?'Công việc':'Trò chuyện')+' (tạm thời).');
+      setGeminiWebModels(previous=>({...previous,[mode]:models}));
+      if(thinkingLevels!==null){
+        setGeminiWebThinkingLevels(previous=>({...previous,[mode]:thinkingLevels}));
+        if(!thinkingLevels.length){
+          setSettings(previous=>{
+            const next={...previous};
+            if((previous.gemini_web_mode||'chat')===mode&&previous.gemini_web_thinking&&previous.gemini_web_thinking!=='default')next.gemini_web_thinking='default';
+            if((previous.gemini_web_tool_mode||'chat')===mode&&previous.gemini_web_tool_thinking&&previous.gemini_web_tool_thinking!=='default')next.gemini_web_tool_thinking='default';
+            return next;
+          });
+        }
+      }
+      setGeminiWebStatus('Đã tải '+models.length+' mô hình ('+(mode==='task'?'Công việc':'Trò chuyện')+').');
       showToast('Đã tải '+models.length+' mô hình Gemini Web.','success');
     }catch(error){if(geminiWebTask.current===request){const message=safeProbeError(error,{});setGeminiWebStatus(message);showToast('Gemini Web: '+message,'error');}}
     finally{if(geminiWebTask.current===request){geminiWebTask.current=null;setGeminiWebLoading(false);}}
   }
   function clearGeminiWebModels(mode='chat'){
     if(geminiWebTask.current)return;
-    mode=normalizeGeminiWebMode(mode);geminiWebCatalog.current.clear(mode);setGeminiWebModels(previous=>({...previous,[mode]:[]}));setGeminiWebStatus(null);
+    mode=normalizeGeminiWebMode(mode);geminiWebCatalog.current.clear(mode);setGeminiWebModels(previous=>({...previous,[mode]:[]}));setGeminiWebThinkingLevels(previous=>({...previous,[mode]:null}));setGeminiWebStatus(null);
   }
   async function changeGeminiWebVisibility(visible,open=false){
     if(geminiWebVisibilityTask.current)return;
@@ -420,6 +433,6 @@ export function useConnectionSettings({
     setAiStudioLoading, rememberProxySecrets, setRememberProxySecrets, loadProxyModels, applySettings,
     clearProxyCatalog: () => { catalog.clearProxyTarget(profileDraft()); invalidateProxyCatalog(); },
     invalidateProxyCatalog, pingProxy, loadAiStudioModels, clearAiStudioModels, aiStudioStatus, aiStudioVisible, aiStudioVisibilityBusy, changeAiStudioVisibility,
-    geminiWebModels,geminiWebLoading,geminiWebStatus,geminiWebVisible,geminiWebVisibilityBusy,loadGeminiWebModels,clearGeminiWebModels,changeGeminiWebVisibility,geminiWebLog,geminiWebLogOpen,setGeminiWebLogOpen,refreshGeminiWebLog,clearGeminiWebLog,
+    geminiWebModels,geminiWebThinkingLevels,geminiWebLoading,geminiWebStatus,geminiWebVisible,geminiWebVisibilityBusy,loadGeminiWebModels,clearGeminiWebModels,changeGeminiWebVisibility,geminiWebLog,geminiWebLogOpen,setGeminiWebLogOpen,refreshGeminiWebLog,clearGeminiWebLog,
   };
 }

@@ -1,5 +1,6 @@
 import { createChoiceSelect } from '../components/dialog-focus.js';
 import { createGeminiWebCatalog, DEFAULT_GEMINI_WEB_MODEL } from '../../../m4/providers/gemini-web/text.js';
+import { createAiStudioModelCatalog } from '../../../m4/providers/aistudio/model-catalog.js';
 import { resolveCatalogTarget, refreshDialogProxyCatalog } from '../../../m4/providers/common/model-catalog.js';
 
 function resolveSelectedQuickModel(connectionSettings, proxyProfiles) {
@@ -64,6 +65,7 @@ export function createQuickConnectionDialog(getDependencies) {
     const [connectionSettings, setConnectionSettings] = react.useState(getConnectionSettings());
     const [proxyModels, setProxyModels] = react.useState([]);
     const [openRouterModels, setOpenRouterModels] = react.useState([]);
+    const [aiStudioModels, setAiStudioModels] = react.useState(() => createAiStudioModelCatalog().read());
     const [proxyProfiles, setProxyProfiles] = react.useState([]);
     const [isLoadingProxyModels, setIsLoadingProxyModels] = react.useState(false);
     const { models: geminiModels } = useGeminiCatalog(defaultGeminiModels);
@@ -76,6 +78,7 @@ export function createQuickConnectionDialog(getDependencies) {
         setProxyProfiles(getProxyProfiles());
         setProxyModels([]);
         setOpenRouterModels(getOpenRouterCachedModels());
+        setAiStudioModels(createAiStudioModelCatalog().read());
       }
     }, [isOpen]);
 
@@ -136,7 +139,20 @@ export function createQuickConnectionDialog(getDependencies) {
 
     if (!isOpen) return null;
 
-    const modelOptions = connectionSettings.source==='gemini_web'?[DEFAULT_GEMINI_WEB_MODEL,...createGeminiWebCatalog().read(connectionSettings.gemini_web_mode),...(connectionSettings.gemini_web_model&&connectionSettings.gemini_web_model!=='auto'?[{id:connectionSettings.gemini_web_model,name:connectionSettings.gemini_web_model}]:[])].filter((m,i,a)=>a.findIndex(other=>other.id===m.id)===i):connectionSettings.source === 'gemini'
+    const aiStudioOptions = (() => {
+      const base = (aiStudioModels?.length ? aiStudioModels : defaultGeminiModels || []).map(model => (
+        typeof model === 'string' ? { id: model, name: model } : { id: model.id, name: model.name || model.id }
+      ));
+      const selected = connectionSettings.aistudio_model;
+      if (selected && !base.some(model => model.id === selected)) {
+        base.push({ id: selected, name: selected });
+      }
+      return base;
+    })();
+
+    const modelOptions = connectionSettings.source==='gemini_web'?[DEFAULT_GEMINI_WEB_MODEL,...createGeminiWebCatalog().read(connectionSettings.gemini_web_mode),...(connectionSettings.gemini_web_model&&connectionSettings.gemini_web_model!=='auto'?[{id:connectionSettings.gemini_web_model,name:connectionSettings.gemini_web_model}]:[])].filter((m,i,a)=>a.findIndex(other=>other.id===m.id)===i):connectionSettings.source === 'aistudio'
+      ? aiStudioOptions
+      : connectionSettings.source === 'gemini'
       ? geminiModels
       : (connectionSettings.source === 'openrouter'
           ? openRouterModels.map(model => ({
@@ -291,13 +307,7 @@ export function createQuickConnectionDialog(getDependencies) {
                           className: 'w-full bg-slate-900 border border-slate-600 rounded text-xs p-1.5 text-white focus:border-indigo-500 outline-none disabled:opacity-50',
                           children: [
                             jsxRuntime.jsx('option', { value: '', children: '-- Chọn Model --' }),
-                            (connectionSettings.source === 'aistudio'
-                              ? [{
-                                  id: connectionSettings.aistudio_model || 'gemini-2.5-flash',
-                                  name: connectionSettings.aistudio_model || 'gemini-2.5-flash',
-                                }]
-                              : modelOptions
-                            ).map(model => jsxRuntime.jsx('option', {
+                            modelOptions.map(model => jsxRuntime.jsx('option', {
                               value: model.id,
                               children: model.name,
                             }, model.id)),

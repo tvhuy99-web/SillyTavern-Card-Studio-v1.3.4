@@ -110,7 +110,7 @@ try {
   doc().querySelector('dialog[open] [data-dialog-close]').click();
   await waitFor(() => !doc().querySelector('dialog[open]'), 'close provider choices');
   const providerLabels = { gemini: 'Google Gemini', openrouter: 'OpenRouter', proxy: 'Reverse Proxy', aistudio: 'Tài khoản Google / AI Studio', gemini_web: 'Gemini Web' };
-  const sectionLabels = {openrouter:'OpenRouter API Key',proxy:'Proxy URL',aistudio:'Sử dụng phiên đăng nhập Google AI Studio',gemini_web:'Gemini Web',gemini:'Sử dụng API Key mặc định'};
+  const sectionLabels = {openrouter:'OpenRouter API Key',proxy:'Proxy URL',aistudio:'Mở Google / AI Studio để đăng nhập',gemini_web:'Gemini Web',gemini:'Sử dụng API Key mặc định'};
   for (const provider of ['openrouter','proxy','aistudio','gemini_web','gemini']) {
     await choose('Nhà cung cấp API chính', providerLabels[provider]);
     await waitFor(() => doc().getElementById('settings-subtabpanel-api')?.textContent.includes(sectionLabels[provider]), `provider ${provider}`);

@@ -26,10 +26,25 @@ async function reportGeminiWebDiagnostics(host,requestId){
   }catch{}
 }
 export const DEFAULT_GEMINI_WEB_MODEL=Object.freeze({id:'auto',name:'Theo mô hình hiện tại của trang Gemini'});
+export const DEFAULT_GEMINI_WEB_THINKING=Object.freeze({value:'default',label:'Theo trang Gemini'});
 export const GEMINI_WEB_THINKING_LEVELS=Object.freeze([
-  {value:'default',label:'Theo trang Gemini'},{value:'low',label:'Thấp'},{value:'medium',label:'Trung bình'},
+  DEFAULT_GEMINI_WEB_THINKING,{value:'low',label:'Thấp'},{value:'medium',label:'Trung bình'},
   {value:'high',label:'Cao'},{value:'standard',label:'Tiêu chuẩn'},{value:'extended',label:'Mở rộng'}
 ]);
+const THINKING_LABEL_MAP=Object.freeze({low:'Thấp',medium:'Trung bình',high:'Cao',standard:'Tiêu chuẩn',extended:'Mở rộng'});
+export function normalizeGeminiWebThinkingLevels(payload){
+  let levels=payload?.thinkingLevels??payload;
+  if(typeof levels==='string')try{levels=JSON.parse(levels);}catch{levels=[];}
+  if(!Array.isArray(levels))return [];
+  const map=new Map();
+  for(const item of levels){
+    const value=String(item?.id??item?.value??'').trim().toLowerCase();
+    if(!Object.hasOwn(THINKING_LABEL_MAP,value))continue;
+    const label=String(item?.name??item?.label??THINKING_LABEL_MAP[value]).trim().slice(0,80)||THINKING_LABEL_MAP[value];
+    if(!map.has(value))map.set(value,{value,label});
+  }
+  return [...map.values()];
+}
 
 function native(host=globalThis) {
   const cap=getNativePromiseBridge(host);
@@ -65,7 +80,8 @@ export function createGeminiWebCatalog(host=globalThis,{storage=host.localStorag
   const state=catalogState.get(host);
   return Object.freeze({
     read(mode='chat'){try{return normalizeGeminiWebCatalog({models:JSON.parse(storage?.getItem(CACHE+'_'+normalizeGeminiWebMode(mode))||'[]')});}catch{return [];}},
-    clear(mode){state.revision++;for(const key of mode?[normalizeGeminiWebMode(mode)]:['chat','task'])storage?.removeItem(CACHE+'_'+key);},
+    readThinking(mode='chat'){try{const raw=storage?.getItem(CACHE+'_thinking_'+normalizeGeminiWebMode(mode));if(raw==null)return null;return normalizeGeminiWebThinkingLevels(JSON.parse(raw));}catch{return null;}},
+    clear(mode){state.revision++;for(const key of mode?[normalizeGeminiWebMode(mode)]:['chat','task']){storage?.removeItem(CACHE+'_'+key);storage?.removeItem(CACHE+'_thinking_'+key);}},
     load(mode='chat'){
       mode=normalizeGeminiWebMode(mode);
       if(state.pending){
@@ -81,7 +97,10 @@ export function createGeminiWebCatalog(host=globalThis,{storage=host.localStorag
           if(!models.length)throw Error('Gemini Web không tìm thấy model khả dụng ở chế độ '+modeLabel(mode)+'. Xem nhật ký.');
           if(state.revision!==revision)throw Error('Danh sách Gemini Web đã bị xóa trong lúc tải.');
           storage?.setItem(CACHE+'_'+mode,JSON.stringify(models));
-          return {models,response,mode};
+          const hasThinkingField=Array.isArray(response?.thinkingLevels)||typeof response?.thinkingLevels==='string';
+          const thinkingLevels=hasThinkingField?normalizeGeminiWebThinkingLevels(response):null;
+          if(thinkingLevels!==null)storage?.setItem(CACHE+'_thinking_'+mode,JSON.stringify(thinkingLevels));
+          return {models,thinkingLevels,response,mode};
         }finally{await reportGeminiWebDiagnostics(host,requestId);}
       })();
       const entry={mode,promise:pending};state.pending=entry;
@@ -148,7 +167,7 @@ export function createGeminiWebTextProvider({host=globalThis,requestTimeoutMs=81
         if(pending!==null){
           const text=pending,thought=pendingReasoning;
           pending=null;pendingReasoning=null;
-          if(text!==last||(thought!==null&&thought!==lastReasoning)){
+          if((text||thought)&&(text!==last||(thought!==null&&thought!==lastReasoning))){
             last=text;
             if(thought!==null)lastReasoning=thought;
             yield thought!==null?{text,replaceText:true,reasoning:thought,replaceReasoning:true}:{text,replaceText:true};
