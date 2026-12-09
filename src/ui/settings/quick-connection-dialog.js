@@ -150,7 +150,7 @@ export function createQuickConnectionDialog(getDependencies) {
       return base;
     })();
 
-    const modelOptions = connectionSettings.source==='gemini_web'?[DEFAULT_GEMINI_WEB_MODEL,...createGeminiWebCatalog().read(connectionSettings.gemini_web_mode),...(connectionSettings.gemini_web_model&&connectionSettings.gemini_web_model!=='auto'?[{id:connectionSettings.gemini_web_model,name:connectionSettings.gemini_web_model}]:[])].filter((m,i,a)=>a.findIndex(other=>other.id===m.id)===i):connectionSettings.source === 'aistudio'
+    const modelOptions = connectionSettings.source==='gemini_web'?[DEFAULT_GEMINI_WEB_MODEL,...createGeminiWebCatalog().read(connectionSettings.gemini_web_mode),...(connectionSettings.gemini_web_model&&connectionSettings.gemini_web_model!=='auto'?[{id:connectionSettings.gemini_web_model,name:connectionSettings.gemini_web_model}]:[])].filter((model,index,models)=>models.findIndex(other=>other.id===model.id)===index):connectionSettings.source === 'aistudio'
       ? aiStudioOptions
       : connectionSettings.source === 'gemini'
       ? geminiModels

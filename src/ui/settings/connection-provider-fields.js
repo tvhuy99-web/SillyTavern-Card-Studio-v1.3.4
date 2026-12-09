@@ -121,7 +121,7 @@ export function buildConnectionProviderFields({ jsxRuntime, activeProvider, Text
         children:[
           jsxRuntime.jsx('button',{type:'button',disabled:geminiWebVisibilityBusy,onClick:()=>changeGeminiWebVisibility(true,true),className:'w-full rounded-lg bg-indigo-600 hover:bg-indigo-500 px-4 py-2.5 text-sm font-semibold text-white',children:'Mở Google / Gemini Web để đăng nhập'}),
           jsxRuntime.jsxs('label',{className:'flex items-center gap-3 rounded-lg border border-slate-600 bg-slate-900/60 p-3 cursor-pointer',children:[
-            jsxRuntime.jsx('input',{type:'checkbox',checked:geminiWebVisible,disabled:geminiWebVisibilityBusy,onChange:e=>changeGeminiWebVisibility(e.target.checked),className:'h-5 w-5 accent-indigo-500','aria-label':'Hiển thị trang web Gemini'}),
+            jsxRuntime.jsx('input',{type:'checkbox',checked:geminiWebVisible,disabled:geminiWebVisibilityBusy,onChange:event=>changeGeminiWebVisibility(event.target.checked),className:'h-5 w-5 accent-indigo-500','aria-label':'Hiển thị trang web Gemini'}),
             jsxRuntime.jsx('span',{className:'text-sm font-semibold text-slate-100',children:'Hiển thị trang web Gemini'})]}),
           geminiWebStatus&&jsxRuntime.jsx('p',{role:'status',className:'text-xs text-sky-300',children:geminiWebStatus})]
       });
@@ -200,11 +200,11 @@ export function buildConnectionProviderFields({ jsxRuntime, activeProvider, Text
       }
       if(activeProvider==='gemini_web'){
         const options=[DEFAULT_GEMINI_WEB_MODEL,...(geminiWebModels?.[webMode]||[])];
-        if(activeModelValue&&!options.some(m=>m.id===activeModelValue))options.push({id:activeModelValue,name:activeModelValue});
-        return jsxRuntime.jsx(SearchableSelect,{label:'Model Gemini Web · '+(webMode==='task'?'Công việc':'Trò chuyện'),value:activeModelValue,onChange:e=>handleModelChange(e.target.value),options:options.map(m=>({value:m.id,label:m.name})),disabled:geminiWebLoading,testButton:modelTestButton});
+        if(activeModelValue&&!options.some(model=>model.id===activeModelValue))options.push({id:activeModelValue,name:activeModelValue});
+        return jsxRuntime.jsx(SearchableSelect,{label:'Model Gemini Web · '+(webMode==='task'?'Công việc':'Trò chuyện'),value:activeModelValue,onChange:event=>handleModelChange(event.target.value),options:options.map(model=>({value:model.id,label:model.name})),disabled:geminiWebLoading,testButton:modelTestButton});
       }
-      const aiStudioOptions = (aiStudioModels?.length ? aiStudioModels : defaultGeminiModels || []).map(m => (
-        typeof m === 'string' ? { id: m, name: m } : { id: m.id, name: m.name || m.id }
+      const aiStudioOptions = (aiStudioModels?.length ? aiStudioModels : defaultGeminiModels || []).map(model => (
+        typeof model === 'string' ? { id: model, name: model } : { id: model.id, name: model.name || model.id }
       ));
       return jsxRuntime.jsx(ModelSelect, {
         label: 'Chọn mô hình',

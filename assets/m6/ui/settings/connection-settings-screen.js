@@ -136,8 +136,8 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
     const webModeKey=isAuxTab?'gemini_web_tool_mode':'gemini_web_mode';
     const webMode=normalizeGeminiWebMode(settings[webModeKey]);
     const activeProfileId = activeProvider==='gemini_web'?(settings[webProfileKey]||''):isAuxTab ? (settings.aux_profile_id || profileId || '') : (profileId || '');
-    const providerProfiles = (profiles || []).filter(p => (p.provider || 'proxy') === activeProvider);
-    const selectedProfile = providerProfiles.find(p => p.id === activeProfileId) || null;
+    const providerProfiles = (profiles || []).filter(profile => (profile.provider || 'proxy') === activeProvider);
+    const selectedProfile = providerProfiles.find(profile => profile.id === activeProfileId) || null;
 
     const handleProviderChange = nextProvider => {
       if (isAuxTab) {
@@ -186,7 +186,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
       if (activeProvider === 'gemini') {
         let apiKey = useDefaultGeminiKey ? connections.getGeminiCatalogKeyForEnvironment() : undefined;
         if (!useDefaultGeminiKey) {
-          const keys = geminiKeysText.split('\n').map(k => k.trim()).filter(Boolean);
+          const keys = geminiKeysText.split('\n').map(key => key.trim()).filter(Boolean);
           if (!keys.length) {
             showToast('Vui lòng nhập API Key.', 'warning');
             return;
@@ -377,9 +377,9 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
                     ? jsxRuntime.jsx(LoadingIndicator, { message: 'Đang tải mô hình...' })
                     : 'Tải mô hình',
                 }),
-                activeProvider==='gemini_web'&&jsxRuntime.jsx(SearchableSelect,{label:'Chế độ trên trang Gemini Web',value:webMode,options:GEMINI_WEB_MODES,onChange:e=>{const mode=normalizeGeminiWebMode(e.target.value);if(mode!==webMode){updateSetting(webModeKey,mode);handleModelChange('auto');updateSetting(webThinkingKey,'default');}}}),
+                activeProvider==='gemini_web'&&jsxRuntime.jsx(SearchableSelect,{label:'Chế độ trên trang Gemini Web',value:webMode,options:GEMINI_WEB_MODES,onChange:event=>{const mode=normalizeGeminiWebMode(event.target.value);if(mode!==webMode){updateSetting(webModeKey,mode);handleModelChange('auto');updateSetting(webThinkingKey,'default');}}}),
                 renderModelSelector(),
-                activeProvider==='gemini_web'&&(()=>{const detected=geminiWebThinkingLevels?.[webMode];const options=Array.isArray(detected)?(detected.length?[DEFAULT_GEMINI_WEB_THINKING,...detected]:[]):(webMode==='task'?[]:GEMINI_WEB_THINKING_LEVELS);if(!options.length)return null;const current=settings[webThinkingKey]||'default';const safeValue=options.some(o=>o.value===current)?current:'default';return jsxRuntime.jsx(SearchableSelect,{label:'Mức suy nghĩ Gemini Web',value:safeValue,options,onChange:e=>updateSetting(webThinkingKey,e.target.value)});})(),
+                activeProvider==='gemini_web'&&(()=>{const detected=geminiWebThinkingLevels?.[webMode];const options=Array.isArray(detected)?(detected.length?[DEFAULT_GEMINI_WEB_THINKING,...detected]:[]):(webMode==='task'?[]:GEMINI_WEB_THINKING_LEVELS);if(!options.length)return null;const current=settings[webThinkingKey]||'default';const safeValue=options.some(option=>option.value===current)?current:'default';return jsxRuntime.jsx(SearchableSelect,{label:'Mức suy nghĩ Gemini Web',value:safeValue,options,onChange:event=>updateSetting(webThinkingKey,event.target.value)});})(),
                 activeProvider === 'aistudio' && jsxRuntime.jsx(SearchableSelect, {
                   label: isAuxTab ? 'Mức suy nghĩ API phụ' : 'Mức suy nghĩ API chính',
                   value: settings[isAuxTab ? 'aistudio_tool_thinking' : 'aistudio_thinking'] || 'default',
