@@ -267,7 +267,7 @@ export function createQuickConnectionDialog(getDependencies) {
                         jsxRuntime.jsx('option', { value: 'gemini', children: 'Google Gemini' }),
                         jsxRuntime.jsx('option', { value: 'openrouter', children: 'OpenRouter' }),
                         jsxRuntime.jsx('option', { value: 'proxy', children: 'Proxy' }),
-                        jsxRuntime.jsx('option', { value: 'aistudio', children: 'Google / AI Studio' }),
+                        jsxRuntime.jsx('option', { value: 'aistudio', children: 'AI Studio' }),
                         jsxRuntime.jsx('option', {value:'gemini_web',children:'Gemini Web'}),
                       ],
                     }),

@@ -313,9 +313,6 @@ try{
   assert.deepEqual(taskModel.props.options.map(x=>x.value),['auto','gemini-task-pro']);
   taskModel.props.onChange({target:{value:'gemini-task-pro'}});
   assert.equal(find(web.render(),x=>x.props?.label==='Mức suy nghĩ Gemini Web'),undefined);
-  await byText(web.render(),'Nhật ký Gemini Web').props.onClick();
-  assert.ok(find(web.render(),x=>x.props?.['aria-label']==='Nhật ký Gemini Web'&&x.props.value.includes('MODEL_VERIFY')));
-  byText(web.render(),'Đóng nhật ký').props.onClick();
   byText(web.render(),'API phụ').props.onClick();
   const auxModel=byLabel(web.render(),'Model Gemini Web · Trò chuyện');
   assert.deepEqual(auxModel.props.options.map(x=>x.value),['auto','gemini-fast','gemini-pro']);

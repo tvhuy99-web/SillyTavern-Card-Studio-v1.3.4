@@ -2,7 +2,7 @@ import { getNativePromiseBridge, awaitNativeDeadline, acquireNativeListener, rel
 
 const PLUGIN='GeminiWebText';
 const CACHE='sts_gemini_web_model_list_v2';
-export const GEMINI_WEB_MODES=Object.freeze([{value:'chat',label:'Trò chuyện (Gemini Web)'},{value:'task',label:'Công việc / Nhiệm vụ (Gemini Web)'}]);
+export const GEMINI_WEB_MODES=Object.freeze([{value:'chat',label:'Trò chuyện'},{value:'task',label:'Công việc'}]);
 export const normalizeGeminiWebMode=mode=>mode==='task'?'task':'chat';
 const modeLabel=mode=>mode==='task'?'Công việc':'Trò chuyện';
 export function getGeminiWebDiagnostics(host=globalThis,requestId=''){

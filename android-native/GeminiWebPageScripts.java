@@ -5,7 +5,7 @@ final class GeminiWebPageScripts {
     static final String INSTALL = """
         (() => {
           "use strict";
-          if (location.origin !== "https://gemini.google.com" || window.__stsGeminiWeb?.version === 11) return;
+          if (location.origin !== "https://gemini.google.com" || window.__stsGeminiWeb?.version === 12) return;
           const all=(selector,root=document)=>Array.from(root.querySelectorAll(selector));
           const visible=el=>!!(el&&el.isConnected&&el.getClientRects().length&&getComputedStyle(el).visibility!=="hidden");
           const first=selectors=>selectors.map(s=>all(s).find(visible)).find(Boolean)||null;
@@ -137,9 +137,10 @@ final class GeminiWebPageScripts {
           const editor=()=>first(["rich-textarea .ql-editor[contenteditable='true']",".ql-editor[contenteditable='true']","[contenteditable='true'][role='textbox']","textarea"]);
           const sendButton=()=>first(["button[data-test-id='send-button']","button.send-button",".send-button-container button","button[aria-label='Send message']","button[aria-label='Send']","button[aria-label='Gửi tin nhắn']","button[aria-label='Gửi']"]);
           const stop=()=>first(["button[data-test-id='stop-button']","button.send-button.stop","button[aria-label*='Stop']","button[aria-label*='stop']","button[aria-label*='Dừng']","button[aria-label*='dừng']"]);
+          const isThoughtNode=el=>!!el?.closest?.("model-thoughts,.thoughts-container,[data-test-id='thoughts']");
           const responses=()=>{
             for(const selector of ["model-response","[data-message-author-role='model']",".model-response-text",".response-container-content .markdown"]){
-              const items=all(selector).filter(visible);if(items.length)return items;
+              const items=all(selector).filter(el=>visible(el)&&!isThoughtNode(el));if(items.length)return items;
             }return [];
           };
           const busy=()=>!!(stop()||responses().some(n=>n.getAttribute("aria-busy")==="true"||n.querySelector("[aria-busy='true']"))||first(["[role='progressbar']","mat-spinner",".mat-mdc-progress-spinner",".avatar_spinner_animation","model-response[class*='streaming']"]));
@@ -198,7 +199,7 @@ final class GeminiWebPageScripts {
           };
           const modeSatisfied=mode=>currentMode()===mode&&(mode!=="chat"||temporaryActive());
           const api={
-            version:11,state:null,
+            version:12,state:null,
             probe(){return safePage();},
             hasThinkingControl(){return enabled(switcher("thinking"))||menuNodes().some(el=>enabled(el)&&isThinkingHeader(el));},
             startTemporary(){
@@ -312,18 +313,20 @@ final class GeminiWebPageScripts {
               if(last){
                 const scope=last.closest("response-container,.conversation-container")||last;
                 reasoning=extractThoughts(scope);
-                const node=last.querySelector("message-content,.model-response-text,.markdown")||last;
-                const copy=node.cloneNode(true);
-                all("button,mat-icon,svg,.response-footer,source-footnote,.thoughts-container,model-thoughts,[data-test-id='thoughts'],.code-block-header",copy).forEach(el=>el.remove());
-                rendered=text(copy);
+                const node=all("message-content,.model-response-text,.markdown",last).find(el=>visible(el)&&!isThoughtNode(el))||(isThoughtNode(last)?null:last);
+                if(node){
+                  const copy=node.cloneNode(true);
+                  all("button,mat-icon,svg,.response-footer,source-footnote,.thoughts-container,model-thoughts,[data-test-id='thoughts'],.code-block-header",copy).forEach(el=>el.remove());
+                  rendered=text(copy);
+                }
                 if(reasoning&&(reasoning===rendered||rendered.includes(reasoning)))reasoning="";
               }
               const actionRoot=last?(last.closest("response-container,.conversation-container")||last):null;
               const actions=!!actionRoot&&all("button[data-test-id*='copy'],button[aria-label*='Copy'],button[aria-label*='Sao chép'],button[data-test-id='thumb-up-button'],button[aria-label*='Good response'],button[aria-label*='Câu trả lời hay']",actionRoot).some(visible);
-              const networkComplete=s.mode==="chat"&&s.networkDone&&!!s.raw;
-              const domComplete=!!(rendered&&s.sawBusy&&actions&&!generating);
-              const live=s.mode==="task"?(rendered.length>=s.raw.length?rendered:s.raw):(s.raw.length>=rendered.length?s.raw:rendered);
-              return {id,text:networkComplete?s.raw:domComplete?rendered:live,reasoning,busy:generating,done:networkComplete||domComplete,networkDone:s.networkDone,domDone:domComplete,error:s.error,cancelled:s.cancelled};
+              const networkComplete=s.networkDone&&!!s.raw;
+              const best=s.raw&&(!rendered||s.raw.length>=rendered.length*0.7)?s.raw:(rendered||s.raw);
+              const domComplete=!!(best&&s.sawBusy&&actions&&!generating);
+              return {id,text:networkComplete?s.raw:best,reasoning,busy:generating,done:networkComplete||domComplete,networkDone:s.networkDone,domDone:domComplete,error:s.error,cancelled:s.cancelled};
             },
             complete(id){if(api.state?.id===id)api.state.complete=true;},
             cancel(id){const s=api.state;if(s?.id!==id)return false;s.cancelled=true;stop()?.click();try{s.xhr?.abort();}catch{}return true;}

@@ -1,5 +1,7 @@
 import { createChoiceSelect } from '../../../ui/components/dialog-focus.js';
 import { resolveCatalogTarget, refreshDialogProxyCatalog } from '../../../../m4/providers/common/model-catalog.js';
+import { createAiStudioModelCatalog } from '../../../../m4/providers/aistudio/model-catalog.js';
+import { createGeminiWebCatalog, DEFAULT_GEMINI_WEB_MODEL } from '../../../../m4/providers/gemini-web/text.js';
 
 export function createArenaSettingsDialog(getDependencies) {
   const ChoiceSelect = createChoiceSelect(getDependencies);
@@ -44,6 +46,8 @@ export function createArenaSettingsDialog(getDependencies) {
     const [openRouterModels, setOpenRouterModels] = react.useState([]);
     const [proxyModels, setProxyModels] = react.useState([]);
     const [proxyProfiles, setProxyProfiles] = react.useState([]);
+    const [aiStudioModels, setAiStudioModels] = react.useState(() => createAiStudioModelCatalog().read());
+    const [geminiWebModels, setGeminiWebModels] = react.useState([]);
     const { models: geminiModels } = useGeminiCatalog(defaultGeminiModels);
     const [isLoadingModels, setIsLoadingModels] = react.useState(false);
     const [loadError, setLoadError] = react.useState(null);
@@ -57,6 +61,8 @@ export function createArenaSettingsDialog(getDependencies) {
       }
       if (isOpen) {
         setProxyProfiles(getProxyProfiles());
+        setAiStudioModels(createAiStudioModelCatalog().read());
+        setGeminiWebModels(createGeminiWebCatalog().read(getConnectionSettings().gemini_web_mode));
       }
     }, [isOpen, arenaProvider, setArenaProvider]);
 
@@ -135,8 +141,24 @@ export function createArenaSettingsDialog(getDependencies) {
       if (arenaProvider === 'proxy') {
         return proxyModels.length > 0 ? proxyModels : defaultProxyModels;
       }
+      if (arenaProvider === 'aistudio') {
+        const list = (aiStudioModels.length ? aiStudioModels : defaultGeminiModels || []).map(model => (
+          typeof model === 'string' ? { id: model, name: model } : { id: model.id, name: model.name || model.id }
+        ));
+        if (arenaModelId && !list.some(model => model.id === arenaModelId)) {
+          list.push({ id: arenaModelId, name: arenaModelId });
+        }
+        return list;
+      }
+      if (arenaProvider === 'gemini_web') {
+        const list = [DEFAULT_GEMINI_WEB_MODEL, ...geminiWebModels];
+        if (arenaModelId && arenaModelId !== 'auto' && !list.some(model => model.id === arenaModelId)) {
+          list.push({ id: arenaModelId, name: arenaModelId });
+        }
+        return list.filter((model, index, array) => array.findIndex(other => other.id === model.id) === index);
+      }
       return [];
-    }, [arenaProvider, openRouterModels, proxyModels, geminiModels]);
+    }, [arenaProvider, openRouterModels, proxyModels, geminiModels, aiStudioModels, geminiWebModels, defaultGeminiModels, arenaModelId]);
 
     if (!isOpen) return null;
 
@@ -181,18 +203,22 @@ export function createArenaSettingsDialog(getDependencies) {
                   children: 'Nhà cung cấp (Đối thủ)',
                 }),
                 jsxRuntime.jsx('div', {
-                  className: 'flex bg-slate-900 rounded-lg p-1 border border-slate-700',
+                  className: 'flex flex-wrap gap-1 bg-slate-900 rounded-lg p-1 border border-slate-700',
                   role: 'group',
                   'aria-label': 'Nhà cung cấp đối thủ',
-                  children: ['gemini', 'openrouter', 'proxy'].map(providerId => jsxRuntime.jsx('button', {
-                    onClick: () => setArenaProvider(providerId),
+                  children: ['gemini', 'openrouter', 'proxy', 'aistudio', 'gemini_web'].map(providerId => jsxRuntime.jsx('button', {
+                    onClick: () => {
+                      setArenaProvider(providerId);
+                      if (providerId === 'gemini_web') setArenaModelId(getConnectionSettings().gemini_web_model || 'auto');
+                      else if (providerId === 'aistudio') setArenaModelId(getConnectionSettings().aistudio_model || 'default');
+                    },
                     'aria-pressed': arenaProvider === providerId,
-                    className: `flex-1 py-1.5 text-xs font-bold rounded  ${
+                    className: `flex-1 min-w-[30%] py-1.5 px-2 text-xs font-bold rounded ${
                       arenaProvider === providerId
                         ? 'bg-rose-600 text-white shadow-sm'
                         : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
                     }`,
-                    children: providerId === 'gemini' ? 'Gemini' : (providerId === 'openrouter' ? 'OR' : 'Proxy'),
+                    children: providerId === 'gemini' ? 'Gemini' : providerId === 'openrouter' ? 'OR' : providerId === 'proxy' ? 'Proxy' : providerId === 'aistudio' ? 'AI Studio' : 'Gemini Web',
                   }, providerId)),
                 }),
               ],

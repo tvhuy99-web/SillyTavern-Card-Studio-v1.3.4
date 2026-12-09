@@ -12,6 +12,8 @@ import android.os.Build;
 import android.os.IBinder;
 import android.os.PowerManager;
 import android.util.Log;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 public class AiStudioGenerationService extends Service {
     public static final String ACTION_BEGIN = "com.tvhuy99.cardstudio.AISTUDIO_BEGIN";
@@ -20,11 +22,10 @@ public class AiStudioGenerationService extends Service {
     private static final int NOTIFICATION_RUNNING = 40932;
     private static final int NOTIFICATION_FINISHED = 40933;
     private static final String TAG = "CardStudioAIStudioBg";
-    private static final NativeGenerationLease LEASE = new NativeGenerationLease();
+    private static final Map<String, String> ACTIVE_TOKENS = new LinkedHashMap<>();
     private static final String EXTRA_TOKEN = "generationToken";
     private static final String EXTRA_LABEL = "generationLabel";
     private static AiStudioGenerationService instance;
-    private String activeToken;
     private String activeLabel = "AI Studio";
     private PowerManager.WakeLock wakeLock;
 
@@ -33,21 +34,33 @@ public class AiStudioGenerationService extends Service {
     }
 
     public static Intent startIntent(Context context, String token, String label) {
-        LEASE.request(token);
         String resolved = (label == null || label.isBlank()) ? "AI Studio" : label;
+        synchronized (ACTIVE_TOKENS) {
+            if (token != null && !token.isBlank()) ACTIVE_TOKENS.put(token, resolved);
+        }
         return new Intent(context, AiStudioGenerationService.class).setAction(ACTION_BEGIN)
             .putExtra(EXTRA_TOKEN, token)
             .putExtra(EXTRA_LABEL, resolved);
     }
 
     public static void finish(Context context, String token, boolean successful) {
-        if (!LEASE.release(token)) return;
+        boolean stillActive;
+        String nextLabel;
+        synchronized (ACTIVE_TOKENS) {
+            if (token == null || ACTIVE_TOKENS.remove(token) == null) return;
+            stillActive = !ACTIVE_TOKENS.isEmpty();
+            nextLabel = stillActive ? ACTIVE_TOKENS.values().iterator().next() : null;
+        }
         AiStudioGenerationService current = instance;
-        if (current != null && token.equals(current.activeToken)) current.finishRequest(successful);
+        if (current == null) return;
+        if (stillActive) current.updateRunningNotification(nextLabel);
+        else current.finishRequest(successful);
     }
 
     public static boolean isActive(String token) {
-        return LEASE.owns(token) && instance != null && token.equals(instance.activeToken);
+        synchronized (ACTIVE_TOKENS) {
+            return instance != null && token != null && ACTIVE_TOKENS.containsKey(token);
+        }
     }
 
     @Override public void onCreate() {
@@ -92,15 +105,30 @@ public class AiStudioGenerationService extends Service {
             .build();
     }
 
+    private void updateRunningNotification(String label) {
+        activeLabel = (label == null || label.isBlank()) ? "AI Studio" : label;
+        try {
+            NotificationManager manager = (NotificationManager)getSystemService(NOTIFICATION_SERVICE);
+            if (manager != null) manager.notify(NOTIFICATION_RUNNING, buildNotification(true, false));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Unable to update running notification: " + e.getClass().getSimpleName());
+        }
+    }
+
     @Override public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent == null || !ACTION_BEGIN.equals(intent.getAction())) {
             stopSelf();
             return START_NOT_STICKY;
         }
         String token = intent.getStringExtra(EXTRA_TOKEN);
-        if (!LEASE.owns(token) && LEASE.owns(activeToken)) return START_NOT_STICKY;
+        boolean hasAny;
+        int count;
+        synchronized (ACTIVE_TOKENS) {
+            hasAny = !ACTIVE_TOKENS.isEmpty();
+            count = ACTIVE_TOKENS.size();
+        }
         String label = intent.getStringExtra(EXTRA_LABEL);
-        activeLabel = (label == null || label.isBlank()) ? "AI Studio" : label;
+        activeLabel = count > 1 ? "AI Studio & Gemini Web" : ((label == null || label.isBlank()) ? "AI Studio" : label);
         try {
             Notification notification = buildNotification(true, false);
             if (Build.VERSION.SDK_INT >= 29) {
@@ -109,13 +137,12 @@ public class AiStudioGenerationService extends Service {
             } else {
                 startForeground(NOTIFICATION_RUNNING, notification);
             }
-            if (!LEASE.owns(token)) {
+            if (!hasAny) {
                 if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
                 else stopForeground(true);
                 stopSelf(startId);
                 return START_NOT_STICKY;
             }
-            activeToken = token;
             PowerManager pm = (PowerManager)getSystemService(POWER_SERVICE);
             if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
             if (pm != null) {
@@ -125,15 +152,16 @@ public class AiStudioGenerationService extends Service {
             }
         } catch (RuntimeException e) {
             Log.w(TAG, "Unable to start background generation mode: " + e.getClass().getSimpleName());
-            LEASE.release(token);
-            activeToken = null;
+            synchronized (ACTIVE_TOKENS) {
+                if (token != null) ACTIVE_TOKENS.remove(token);
+                if (!ACTIVE_TOKENS.isEmpty()) return START_NOT_STICKY;
+            }
             stopSelf(startId);
         }
         return START_NOT_STICKY;
     }
 
     private void finishRequest(boolean successful) {
-        activeToken = null;
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
         else stopForeground(true);
@@ -148,22 +176,20 @@ public class AiStudioGenerationService extends Service {
     }
 
     @Override public void onDestroy() {
-        LEASE.release(activeToken);
-        activeToken = null;
+        synchronized (ACTIVE_TOKENS) {
+            ACTIVE_TOKENS.clear();
+        }
         if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
         if (instance == this) instance = null;
         super.onDestroy();
     }
 
-    @Override public IBinder onBind(Intent intent) { return null; }
-
     @Override public void onTimeout(int startId, int fgsType) {
-        Log.w(TAG, "Android FGS dataSync time limit reached");
-        LEASE.release(activeToken);
-        activeToken = null;
-        if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
-        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
-        else stopForeground(true);
-        stopSelf(startId);
+        synchronized (ACTIVE_TOKENS) {
+            ACTIVE_TOKENS.clear();
+        }
+        finishRequest(false);
     }
+
+    @Override public IBinder onBind(Intent intent) { return null; }
 }

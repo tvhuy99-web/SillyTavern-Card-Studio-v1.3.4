@@ -16,7 +16,7 @@ const PROVIDERS = [
   { value: 'gemini', label: 'Google Gemini' },
   { value: 'openrouter', label: 'OpenRouter' },
   { value: 'proxy', label: 'Reverse Proxy' },
-  { value: 'aistudio', label: 'Tài khoản Google / AI Studio' },
+  { value: 'aistudio', label: 'AI Studio' },
   { value: 'gemini_web', label: 'Gemini Web' },
 ];
 
@@ -503,9 +503,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
           jsxRuntime.jsxs('label',{className:'flex items-center gap-3 rounded-lg border border-slate-600 bg-slate-900/60 p-3 cursor-pointer',children:[
             jsxRuntime.jsx('input',{type:'checkbox',checked:geminiWebVisible,disabled:geminiWebVisibilityBusy,onChange:e=>changeGeminiWebVisibility(e.target.checked),className:'h-5 w-5 accent-indigo-500','aria-label':'Hiển thị trang web Gemini'}),
             jsxRuntime.jsx('span',{className:'text-sm font-semibold text-slate-100',children:'Hiển thị trang web Gemini'})]}),
-          geminiWebStatus&&jsxRuntime.jsx('p',{role:'status',className:'text-xs text-sky-300',children:geminiWebStatus}),
-          jsxRuntime.jsx('button',{type:'button',onClick:refreshGeminiWebLog,className:'w-full rounded border border-slate-600 p-2 text-xs text-sky-300',children:'Nhật ký Gemini Web'}),
-          geminiWebLogOpen&&jsxRuntime.jsxs('div',{className:'space-y-2',children:[jsxRuntime.jsx('textarea',{readOnly:true,value:geminiWebLog,rows:10,'aria-label':'Nhật ký Gemini Web',className:'w-full bg-slate-950 text-xs text-slate-200 p-2 rounded font-mono'}),jsxRuntime.jsx('button',{type:'button',onClick:()=>navigator.clipboard.writeText(geminiWebLog),children:'Sao chép nhật ký Gemini Web'}),jsxRuntime.jsx('button',{type:'button',onClick:refreshGeminiWebLog,children:'Làm mới'}),jsxRuntime.jsx('button',{type:'button',onClick:clearGeminiWebLog,children:'Xóa nhật ký Gemini Web'}),jsxRuntime.jsx('button',{type:'button',onClick:()=>setGeminiWebLogOpen(false),children:'Đóng nhật ký'})]})]
+          geminiWebStatus&&jsxRuntime.jsx('p',{role:'status',className:'text-xs text-sky-300',children:geminiWebStatus})]
       });
       return jsxRuntime.jsxs('div', {
         className: 'space-y-3 bg-slate-900/50 p-4 rounded-lg border border-slate-700',

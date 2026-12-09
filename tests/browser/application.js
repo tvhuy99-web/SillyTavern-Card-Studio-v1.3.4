@@ -106,10 +106,10 @@ try {
   await waitFor(selector, 'API settings');
   selector().click();
   await waitFor(() => doc().querySelector('dialog[open]'), 'provider choices');
-  check([...doc().querySelectorAll('dialog[open] [aria-pressed]')].map(button => button.textContent).join(',') === 'Google Gemini,OpenRouter,Reverse Proxy,Tài khoản Google / AI Studio,Gemini Web', 'five provider choices');
+  check([...doc().querySelectorAll('dialog[open] [aria-pressed]')].map(button => button.textContent).join(',') === 'Google Gemini,OpenRouter,Reverse Proxy,AI Studio,Gemini Web', 'five provider choices');
   doc().querySelector('dialog[open] [data-dialog-close]').click();
   await waitFor(() => !doc().querySelector('dialog[open]'), 'close provider choices');
-  const providerLabels = { gemini: 'Google Gemini', openrouter: 'OpenRouter', proxy: 'Reverse Proxy', aistudio: 'Tài khoản Google / AI Studio', gemini_web: 'Gemini Web' };
+  const providerLabels = { gemini: 'Google Gemini', openrouter: 'OpenRouter', proxy: 'Reverse Proxy', aistudio: 'AI Studio', gemini_web: 'Gemini Web' };
   const sectionLabels = {openrouter:'OpenRouter API Key',proxy:'Proxy URL',aistudio:'Mở Google / AI Studio để đăng nhập',gemini_web:'Gemini Web',gemini:'Sử dụng API Key mặc định'};
   for (const provider of ['openrouter','proxy','aistudio','gemini_web','gemini']) {
     await choose('Nhà cung cấp API chính', providerLabels[provider]);
