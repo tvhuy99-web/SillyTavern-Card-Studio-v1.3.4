@@ -52,8 +52,13 @@ for (const [name] of sources) if (name.startsWith('src/app/composition/') || nam
 for (const name of protectedPaths) assert.equal(await read(name),git(['show',reviewed+':'+name]),'Unreviewed ownership implementation change: '+name);
 
 await verifyAssetInventory();
+const { createRpcClient } = await import('../src/runtime/card-runtime/bridge/rpc-client.js');
+const { buildCardRuntimeCoreScript } = await import('../assets/card-runtime-core-builder-v1.3.6.js');
+const embeddedRpc = createRpcClient.toString().replaceAll('</script','<\\/script').replaceAll('<!--','<\\!--');
+assert.ok(buildCardRuntimeCoreScript({}).includes(embeddedRpc),'Generated runtime lost canonical embedded RPC factory');
 const outputs = new Map([...copiedAssets,[hostSource,productionOutput],[entrySource,entryOutput]]);
 for (const [name,factory] of current) {
+  if (factory.file==='src/runtime/card-runtime/bridge/rpc-client.js' && name==='createRpcClient') continue; // Verified embedded classic-script owner above.
   const output = outputs.get(factory.file);
   assert.ok(output,'Factory has no portable owner: '+name+' in '+factory.file);
   assert.ok(inventory([[output,await read(output)]]).has(name),'Factory missing from portable owner: '+name);
