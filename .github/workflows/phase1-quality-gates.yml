@@ -46,16 +46,34 @@ jobs:
       - name: Run Phase 1 quality gate auditor (E10 / E11)
         run: npm run audit:quality
 
-      - name: Enforce F02 module ownership and AST factory parity
+      - name: Install pinned architecture audit parser and references
         run: |
-          git fetch --no-tags --depth=1 origin d7b483fbe6d3663c313a4e4523b208156b801396 2abd57d73301389ba00319a8898171ab3bfe0ec8
+          git fetch --no-tags --depth=1 origin d7b483fbe6d3663c313a4e4523b208156b801396 2abd57d73301389ba00319a8898171ab3bfe0ec8 8f4e6889e9730711d423a1f62e1942d623777490 e8c15a2399f80ba3fd1cee27d481d61b55778dcb
           npm install --prefix "$RUNNER_TEMP/f02-audit" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund typescript@5.8.3
-          export TYPESCRIPT_PATH="$RUNNER_TEMP/f02-audit/node_modules/typescript"
+          echo "TYPESCRIPT_PATH=$RUNNER_TEMP/f02-audit/node_modules/typescript" >> "$GITHUB_ENV"
+
+      - name: Enforce F02 module ownership and current AST factory parity
+        run: |
           node tools/audit-f02-modules.cjs --strict
-          node tools/audit-f02-factory-parity.cjs
-          node tools/audit-f02-ui-composition.cjs
-          node tools/audit-f02-domain-composition.cjs
-          node tools/audit-f02-renderer-parity.mjs
+          node tools/audit-f02-factory-parity.cjs --self-test
+          node tools/audit-f02-current.mjs
+
+      - name: Reproduce original F02 migration parity on accepted implementation
+        run: |
+          history="$RUNNER_TEMP/f02-milestone"
+          git worktree add --detach "$history" 8f4e6889e9730711d423a1f62e1942d623777490
+          trap 'git worktree remove --force "$history"' EXIT
+          (
+            cd "$history"
+            node tools/audit-f02-modules.cjs --strict
+            node tools/audit-f02-factory-parity.cjs
+            node tools/audit-f02-ui-composition.cjs
+            node tools/audit-f02-domain-composition.cjs
+            node tools/audit-f02-renderer-parity.mjs
+          )
+
+      - name: Enforce F01 readable names and original UI parity
+        run: |
           git fetch --no-tags --depth=1 origin ab71bcd1c877807b631c6900c7d2312787733b9c decccad6022412ea4b1457c229ed6dcf95e804ea
           status=0
           node tools/audit-f01-names.cjs --baseline ab71bcd1c877807b631c6900c7d2312787733b9c --check-host --check-host-aliases --check-opaque --embedded-runtime --check-embedded-opaque --details > "$RUNNER_TEMP/f01-inventory.json" || status=$?
