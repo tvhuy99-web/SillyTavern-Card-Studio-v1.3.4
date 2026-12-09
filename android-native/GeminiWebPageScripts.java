@@ -190,6 +190,78 @@ final class GeminiWebPageScripts {
             document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",code:"Escape",bubbles:true}));
             if(picker)first([".cdk-overlay-backdrop"])?.click();picker=null;
           };
+          // Do not use innerText/textContent on a detached response: block and BR
+          // boundaries disappear. Convert the cleaned response DOM to Markdown instead.
+          const responseBlocks=new Set(["P","DIV","SECTION","ARTICLE","MAIN","ASIDE","HEADER","FOOTER","FIGURE","FIGCAPTION","ADDRESS","DL","DT","DD"]);
+          const tick=String.fromCharCode(96);
+          const fenceFor=(value,min)=>tick.repeat(Math.max(min,1+Math.max(0,...Array.from(value.matchAll(/\\x60+/g),match=>match[0].length))));
+          const preText=node=>node.nodeType===3?node.nodeValue:node.nodeType!==1?"":node.tagName==="BR"?"\\n":Array.from(node.childNodes,preText).join("");
+          const serializeResponse=parent=>{
+            let output="",gap=0;
+            const separate=(size=2)=>{gap=Math.max(gap,size);};
+            const append=value=>{
+              if(!value||(gap&&!value.trim()))return;
+              if(gap){
+                output=output.replace(/[ \\t\\r\\n]+$/,"");
+                if(output)output+="\\n".repeat(gap);
+                value=value.replace(/^[ \\t\\r\\n]+/,"");gap=0;
+              }
+              output+=value;
+            };
+            const block=value=>{separate();append(value);separate();};
+            const visit=node=>{
+              if(node.nodeType===3){append(node.nodeValue.replace(/\\r\\n?/g,"\\n"));return;}
+              if(node.nodeType!==1)return;
+              const tag=node.tagName;
+              if(tag==="BR"){gap=Math.max(1,gap+1);return;}
+              if(tag==="HR"){block("---");return;}
+              if(tag==="PRE"){
+                const code=node.querySelector("code")||node;
+                const value=preText(code).replace(/\\r\\n?/g,"\\n"),fence=fenceFor(value,3);
+                const language=String(code.getAttribute("class")||"").match(/(?:^|\\s)language-([a-zA-Z0-9_+.-]{1,32})(?:\\s|$)/)?.[1]||"";
+                block(fence+language+"\\n"+value+(value.endsWith("\\n")?"":"\\n")+fence);return;
+              }
+              if(tag==="UL"||tag==="OL"){
+                let index=Number(node.getAttribute("start")||1);
+                const rows=Array.from(node.children).filter(child=>child.tagName==="LI").map(child=>{
+                  if(child.hasAttribute("value"))index=Number(child.getAttribute("value"));
+                  const prefix=tag==="OL"?String(Number.isFinite(index)?index++:1)+". ":"- ";
+                  const indent=" ".repeat(prefix.length);
+                  return prefix+serializeResponse(child).trim().replace(/\\n/g,"\\n"+indent);
+                });
+                if(rows.length)block(rows.join("\\n"));return;
+              }
+              if(tag==="TABLE"){
+                const rows=all("tr",node).filter(row=>row.closest("table")===node);
+                const cells=rows.map(row=>Array.from(row.cells,cell=>serializeResponse(cell).trim().replace(/\\n+/g," ").replace(/\\|/g,"\\\\|")));
+                const lines=cells.map(row=>"| "+row.join(" | ")+" |");
+                if(cells[0]?.length&&rows[0].querySelector("th"))lines.splice(1,0,"| "+cells[0].map(()=>"---").join(" | ")+" |");
+                if(lines.length)block(lines.join("\\n"));return;
+              }
+              if(/^H[1-6]$/.test(tag)){const value=serializeResponse(node).trim();if(value)block("#".repeat(Number(tag[1]))+" "+value);return;}
+              if(tag==="BLOCKQUOTE"){const value=serializeResponse(node).trim();if(value)block(value.split("\\n").map(line=>line?"> "+line:">").join("\\n"));return;}
+              if(tag==="CODE"){
+                const value=preText(node),fence=fenceFor(value,1),pad=/^(?:\\x60| )|(?:\\x60| )$/.test(value)?" ":"";
+                if(value)append(fence+pad+value+pad+fence);return;
+              }
+              const marker=({STRONG:"**",B:"**",EM:"*",I:"*",DEL:"~~",S:"~~"})[tag];
+              if(marker){
+                const value=serializeResponse(node);
+                append(value.replace(/^(\\s*)([\\s\\S]*?\\S)(\\s*)$/,(_,before,body,after)=>before+marker+body+marker+after));return;
+              }
+              const isBlock=responseBlocks.has(tag)||tag==="LI";
+              if(isBlock)separate();
+              Array.from(node.childNodes).forEach(visit);
+              if(isBlock)separate();
+            };
+            Array.from(parent.childNodes).forEach(visit);
+            return output;
+          };
+          const extractResponse=node=>{
+            const copy=node.cloneNode(true);
+            all("button,mat-icon,svg,.response-footer,source-footnote,.thoughts-container,model-thoughts,[data-test-id='thoughts'],.code-block-header,script,style,template,[hidden],[aria-hidden='true']",copy).forEach(el=>el.remove());
+            return serializeResponse(copy).trim();
+          };
           const extractThoughts=node=>{
             if(!node)return "";
             const thoughtNodes=all("model-thoughts .markdown,model-thoughts,.thoughts-container .markdown,[data-test-id='thoughts']",node).filter(visible);
@@ -315,18 +387,18 @@ final class GeminiWebPageScripts {
                 reasoning=extractThoughts(scope);
                 const node=all("message-content,.model-response-text,.markdown",last).find(el=>visible(el)&&!isThoughtNode(el))||(isThoughtNode(last)?null:last);
                 if(node){
-                  const copy=node.cloneNode(true);
-                  all("button,mat-icon,svg,.response-footer,source-footnote,.thoughts-container,model-thoughts,[data-test-id='thoughts'],.code-block-header",copy).forEach(el=>el.remove());
-                  rendered=text(copy);
+                  rendered=extractResponse(node);
                 }
                 if(reasoning&&(reasoning===rendered||rendered.includes(reasoning)))reasoning="";
               }
               const actionRoot=last?(last.closest("response-container,.conversation-container")||last):null;
               const actions=!!actionRoot&&all("button[data-test-id*='copy'],button[aria-label*='Copy'],button[aria-label*='Sao chép'],button[data-test-id='thumb-up-button'],button[aria-label*='Good response'],button[aria-label*='Câu trả lời hay']",actionRoot).some(visible);
               const networkComplete=s.networkDone&&!!s.raw;
-              const best=s.raw&&(!rendered||s.raw.length>=rendered.length*0.7)?s.raw:(rendered||s.raw);
+              const preferNetwork=!!s.raw&&(networkComplete||!rendered||s.raw.length>=rendered.length*0.7);
+              const best=preferNetwork?s.raw:rendered;
               const domComplete=!!(best&&s.sawBusy&&actions&&!generating);
-              return {id,text:networkComplete?s.raw:best,reasoning,busy:generating,done:networkComplete||domComplete,networkDone:s.networkDone,domDone:domComplete,error:s.error,cancelled:s.cancelled};
+              const responseSource=best?(preferNetwork?"network":"dom"):"none";
+              return {id,text:best,reasoning,responseSource,lineBreaks:(best.match(/\\n/g)||[]).length,paragraphBreaks:(best.match(/\\n[ \\t]*\\n/g)||[]).length,busy:generating,done:networkComplete||domComplete,networkDone:s.networkDone,domDone:domComplete,error:s.error,cancelled:s.cancelled};
             },
             complete(id){if(api.state?.id===id)api.state.complete=true;},
             cancel(id){const s=api.state;if(s?.id!==id)return false;s.cancelled=true;stop()?.click();try{s.xhr?.abort();}catch{}return true;}

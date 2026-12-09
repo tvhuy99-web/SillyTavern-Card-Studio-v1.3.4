@@ -50,5 +50,31 @@ export async function testGeminiWebFixture(check) {
     check(api.prepare('id2','fixture text','task','gemini-task-pro','default').ok,'prepare verified Task request');
     check(api.send('id2').ok&&sends===1,'exactly one send after temporary/mode/model proof');
     check(!api.send('id2').ok&&sends===1,'no duplicate submission');
+    // Detached innerText is textContent; the real extractor must preserve
+    // semantic boundaries rather than passing this collapsed snapshot through.
+    const response=doc.createElement('model-response');
+    response.style.display='block';
+    response.innerHTML='<div class="markdown"><div><p>Anh bước vào phòng.</p><p>Cô quay đầu nhìn <strong>anh</strong>.</p></div><p>Dòng một<br>Dòng hai<br><br>Dòng bốn.</p><h2>Tiêu đề</h2><ul><li>Mục một</li><li>Mục hai</li></ul><ol start="3"><li>Ba</li><li>Bốn</li></ol><blockquote><p>Lời thoại.</p><p>Lời khác.</p></blockquote><p>Đoạn có <code>x()</code>.</p><div class="code-block-header">Copy code</div><pre><code class="language-js">if (x) {\n  run();\n}</code></pre><p>&lt;content&gt;Nội dung&lt;/content&gt;</p><table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table><model-thoughts>SECRET_THOUGHT</model-thoughts><button>Copy</button><span hidden>HIDDEN_UI</span></div><button aria-label="Copy">Copy</button>';
+    doc.querySelector('main').append(response);
+    api.state.sawBusy=true;
+    const expected=['Anh bước vào phòng.','Cô quay đầu nhìn **anh**.','Dòng một\nDòng hai\n\nDòng bốn.','## Tiêu đề','- Mục một\n- Mục hai','3. Ba\n4. Bốn','> Lời thoại.\n>\n> Lời khác.','Đoạn có '+String.fromCharCode(96)+'x()'+String.fromCharCode(96)+'.',String.fromCharCode(96).repeat(3)+'js\nif (x) {\n  run();\n}\n'+String.fromCharCode(96).repeat(3),'<content>Nội dung</content>','| A | B |\n| --- | --- |\n| 1 | 2 |'].join('\n\n');
+    const extracted=api.poll('id2');
+    check(extracted.text===expected,'Gemini Web DOM fallback preserves paragraphs, explicit breaks, headings, lists, quotes, code, literal tags and table');
+    check(!/SECRET_THOUGHT|HIDDEN_UI|Copy code/.test(extracted.text),'Gemini Web DOM fallback excludes controls, hidden UI and separate thoughts');
+    check(extracted.responseSource==='dom'&&extracted.lineBreaks>20&&extracted.paragraphBreaks>=10,'Gemini Web diagnostic records source and newline counts without text');
+    const markdown=response.querySelector('.markdown');
+    check(markdown.cloneNode(true).innerText!==extracted.text,'Gemini Web regression uses a genuinely detached DOM clone');
+    // The original network text is authoritative at completion: never
+    // reformat its story tags, whitespace or fenced code.
+    const original='<content>\nFirst line.\n\nSecond line.\n</content>\n<Tóm tắt ngắn>Summary</Tóm tắt ngắn>';
+    api.state.raw=original;api.state.networkDone=true;
+    const network=api.poll('id2');
+    check(network.text===original&&network.responseSource==='network'&&network.networkDone,'Gemini Web preserves original network response byte-for-byte');
+    api.state.raw='';api.state.networkDone=false;
+    markdown.innerHTML='<p>Đoạn <span>một</span> tiếp.</p><p>Đoạn hai.</p><p>Đoạn ba.</p>';
+    const finalDom=api.poll('id2');
+    check(finalDom.text==='Đoạn một tiếp.\n\nĐoạn hai.\n\nĐoạn ba.','Gemini Web preserves inline spacing and three separate paragraph boundaries');
+    check(finalDom.done&&finalDom.domDone,'Gemini Web structured fallback retains completion detection');
+
   }finally{frame.remove();}
 }

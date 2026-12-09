@@ -379,6 +379,9 @@ public class GeminiWebTextPlugin extends Plugin {
                 status.put("networkDone", result.optBoolean("networkDone"));
                 status.put("domDone", result.optBoolean("domDone"));
                 status.put("responseSeen", !result.optString("text", "").isBlank());
+                status.put("responseSource", result.optString("responseSource", "none"));
+                status.put("lineBreaks", result.optInt("lineBreaks", 0));
+                status.put("paragraphBreaks", result.optInt("paragraphBreaks", 0));
                 status.put("error", result.optString("error", ""));
             } catch (Exception ignored) {}
             trace(j, "POLL_STATUS", status);
