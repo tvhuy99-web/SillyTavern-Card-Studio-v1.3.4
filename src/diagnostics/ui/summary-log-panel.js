@@ -93,8 +93,8 @@ export function createSummaryLogPanel(getDependencies) {
         if (record?.kind === 'unknown' || !record) { startIndex = 0; endIndex = 0; startTurn = 0; modelCount = 0; }
         else {
           startIndex = record.start; endIndex = record.end + 1;
-          startTurn = messages.slice(0,startIndex).filter(m=>m.role==='model').length;
-          modelCount = messages.slice(0,endIndex).filter(m=>m.role==='model').length;
+          startTurn = messages.slice(0,startIndex).filter(message=>message.role==='model').length;
+          modelCount = messages.slice(0,endIndex).filter(message=>message.role==='model').length;
         }
       }
       let chatLines = messages.slice(startIndex, endIndex).map(message => `[${"user" === message.role ? "User" : "model" === message.role ? "Char" : "System"}] ${message.content.replace(/<[^>]*>/g, "").trim()}`);

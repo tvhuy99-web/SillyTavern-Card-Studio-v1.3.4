@@ -37,19 +37,19 @@ export function resolveSummaryRecords(state = {}) {
   const messages = state.messages || [], summaries = state.longTermSummaries || [];
   const turns = memoryTurnWindows(messages);
   const idPositions = new Map();
-  for (let i = 0; i < messages.length; i++) {
-    const id = messages[i]?.id;
-    if (id != null) idPositions.set(id, idPositions.has(id) ? -1 : i);
+  for (let messageIndex = 0; messageIndex < messages.length; messageIndex++) {
+    const id = messages[messageIndex]?.id;
+    if (id != null) idPositions.set(id, idPositions.has(id) ? -1 : messageIndex);
   }
-  const windowStarts = new Set(turns.map(t => t.start));
-  const windowEnds = new Set(turns.map(t => t.end));
-  const turnAtEnd = new Map(turns.map(t => [t.end, t]));
+  const windowStarts = new Set(turns.map(turn => turn.start));
+  const windowEnds = new Set(turns.map(turn => turn.end));
+  const turnAtEnd = new Map(turns.map(turn => [turn.end, turn]));
   const links = new Map();
-  for (const t of turns) {
-    const m = messages[t.end], i = m.turnSummaryIndex;
-    if (Number.isSafeInteger(i) && i >= 0 && i < summaries.length && typeof m.turnSummary === 'string'
-        && m.turnSummary && summaries[i] === m.turnSummary) {
-      links.set(i, links.has(i) ? null : t);
+  for (const turn of turns) {
+    const message = messages[turn.end], summaryIndex = message.turnSummaryIndex;
+    if (Number.isSafeInteger(summaryIndex) && summaryIndex >= 0 && summaryIndex < summaries.length && typeof message.turnSummary === 'string'
+        && message.turnSummary && summaries[summaryIndex] === message.turnSummary) {
+      links.set(summaryIndex, links.has(summaryIndex) ? null : turn);
     }
   }
   const explicit = Array.isArray(state.summaryRanges);
@@ -59,14 +59,14 @@ export function resolveSummaryRecords(state = {}) {
   const records = summaries.map((summary, index) => {
     let range = explicit ? state.summaryRanges[index] : null;
     if (!range && links.has(index)) {
-      const t = links.get(index);
-      if (t) range = makeSummaryRange(messages, 'turn', t.start, t.end);
+      const turn = links.get(index);
+      if (turn) range = makeSummaryRange(messages, 'turn', turn.start, turn.end);
     }
     // Infer only the old contiguous chunk prefix. Mixed legacy records after
     // a turn link have no reliable original range and must not hide history.
     if (!range && !explicit && !links.has(index) && legacySizeKnown && index < firstLink) {
       const first = turns[index * oldSize], last = turns[(index + 1) * oldSize - 1];
-      const overlapsTurn = first && last && [...links.values()].some(t => t && t.end >= first.start && t.end <= last.end);
+      const overlapsTurn = first && last && [...links.values()].some(turn => turn && turn.end >= first.start && turn.end <= last.end);
       if (first && last && !overlapsTurn) range = makeSummaryRange(messages, 'chunk', first.start, last.end);
     }
     if (!range || !['turn', 'chunk'].includes(range.kind)) {
@@ -74,27 +74,27 @@ export function resolveSummaryRecords(state = {}) {
     }
     const start = idPositions.get(range.startId), end = idPositions.get(range.endId);
     if (start == null || end == null || start < 0 || end < start || !windowStarts.has(start) || !windowEnds.has(end)
-        || (Array.isArray(range.messageIds) && (range.messageIds.length!==end-start+1 || range.messageIds.some((id,i)=>messages[start+i]?.id!==id)))
+        || (Array.isArray(range.messageIds) && (range.messageIds.length!==end-start+1 || range.messageIds.some((id,offset)=>messages[start+offset]?.id!==id)))
         || (range.kind === 'turn' && (turnAtEnd.get(end)?.start !== start || links.get(index)?.end !== end))) {
       return { index, summary, kind: 'unknown', ...(explicit ? {invalidated:true} : {}) };
     }
     return { index, summary, kind: range.kind, start, end, ...makeSummaryRange(messages,range.kind,start,end), ...(range.kind === 'turn' && range.source === 'batch' ? {source:'batch'} : {}) };
   });
   // Corrupt, duplicated or overlapping ranges cannot prove coverage.
-  const known = records.filter(r => r.kind !== 'unknown').sort((a,b) => a.start-b.start || a.end-b.end);
+  const known = records.filter(record => record.kind !== 'unknown').sort((left,right) => left.start-right.start || left.end-right.end);
   const ambiguous = new Set();
   let furthest = null;
-  for (const r of known) {
-    if (furthest && r.start <= furthest.end) { ambiguous.add(furthest.index); ambiguous.add(r.index); }
-    if (!furthest || r.end > furthest.end) furthest = r;
+  for (const record of known) {
+    if (furthest && record.start <= furthest.end) { ambiguous.add(furthest.index); ambiguous.add(record.index); }
+    if (!furthest || record.end > furthest.end) furthest = record;
   }
-  return records.map(r => ambiguous.has(r.index) ? { index: r.index, summary: r.summary, kind: 'unknown', ...(explicit ? {invalidated:true} : {}) } : r);
+  return records.map(record => ambiguous.has(record.index) ? { index: record.index, summary: record.summary, kind: 'unknown', ...(explicit ? {invalidated:true} : {}) } : record);
 }
 
 export function summaryRangesForState(state) {
-  return resolveSummaryRecords(state).map(r => r.kind === 'unknown'
-    ? { kind: 'unknown', ...(r.invalidated ? { invalidated: true } : {}) }
-    : { kind: r.kind, startId: r.startId, endId: r.endId, messageIds:r.messageIds, ...(r.source === 'batch' ? {source:'batch'} : {}) });
+  return resolveSummaryRecords(state).map(record => record.kind === 'unknown'
+    ? { kind: 'unknown', ...(record.invalidated ? { invalidated: true } : {}) }
+    : { kind: record.kind, startId: record.startId, endId: record.endId, messageIds:record.messageIds, ...(record.source === 'batch' ? {source:'batch'} : {}) });
 }
 
 export function partitionMemoryHistory(state, settings = {}) {
@@ -114,11 +114,11 @@ export function partitionMemoryHistory(state, settings = {}) {
     if (record.end >= firstRecent) continue;
     archivedIndices.add(record.index);
     active.push(record);
-    for (let i = record.start; i <= record.end; i++) covered.add(i);
+    for (let messageIndex = record.start; messageIndex <= record.end; messageIndex++) covered.add(messageIndex);
   }
-  active.sort((a,b) => (a.start ?? -1) - (b.start ?? -1) || a.index-b.index);
-  return { messages: messages.filter((m,i) => m.role === 'system' || !covered.has(i)),
-    summaries: active.map(r => r.summary), archivedIndices };
+  active.sort((left,right) => (left.start ?? -1) - (right.start ?? -1) || left.index-right.index);
+  return { messages: messages.filter((message,messageIndex) => message.role === 'system' || !covered.has(messageIndex)),
+    summaries: active.map(record => record.summary), archivedIndices };
 }
 
 export function planChunkSummary(state, settings = {}) {
@@ -126,13 +126,13 @@ export function planChunkSummary(state, settings = {}) {
   const capture = captureMemorySettings(settings), size = configuredSummaryChunkSize(settings);
   if (capture.mode !== 'chunk') return { count: 0, range: null };
   const covered = new Set();
-  for (const r of records) if (r.kind !== 'unknown') for (let i=r.start; i<=r.end; i++) covered.add(i);
-  const allowLegacy = !capture.epoch && !records.some(r => r.kind !== 'chunk' && !(r.kind === 'turn' && r.source === 'batch'))
-    && !messages.some(m => m.memoryCapture?.mode === 'turn');
+  for (const record of records) if (record.kind !== 'unknown') for (let messageIndex=record.start; messageIndex<=record.end; messageIndex++) covered.add(messageIndex);
+  const allowLegacy = !capture.epoch && !records.some(record => record.kind !== 'chunk' && !(record.kind === 'turn' && record.source === 'batch'))
+    && !messages.some(message => message.memoryCapture?.mode === 'turn');
   let first = turns.length;
   while (first > 0) {
-    const t = turns[first-1], marker = messages[t.end].memoryCapture;
-    if (covered.has(t.end)) break;
+    const turn = turns[first-1], marker = messages[turn.end].memoryCapture;
+    if (covered.has(turn.end)) break;
     if (marker ? marker.mode !== 'chunk' || String(marker.epoch || '') !== capture.epoch || marker.completed !== true : !allowLegacy) break;
     first--;
   }
@@ -147,21 +147,21 @@ export function planChunkSummary(state, settings = {}) {
 
 export function invalidateMemoryRanges(state, index, nextMessages) {
   const records = resolveSummaryRecords(state);
-  const kept = records.filter(r => r.kind === 'unknown' || r.end < index);
-  const remap = new Map(kept.map((r,i) => [r.index,i]));
-  const retainedIds = new Set((state.messages || []).slice(0,index).map(m=>m.id));
+  const kept = records.filter(record => record.kind === 'unknown' || record.end < index);
+  const remap = new Map(kept.map((record,nextIndex) => [record.index,nextIndex]));
+  const retainedIds = new Set((state.messages || []).slice(0,index).map(message=>message.id));
   return {
-    longTermSummaries: kept.map(r=>r.summary),
-    summaryRanges: kept.map(r => r.kind === 'unknown' ? { kind:'unknown', invalidated:true }
-      : { kind:r.kind, startId:r.startId, endId:r.endId, messageIds:r.messageIds, ...(r.source === 'batch' ? {source:'batch'} : {}) }),
+    longTermSummaries: kept.map(record=>record.summary),
+    summaryRanges: kept.map(record => record.kind === 'unknown' ? { kind:'unknown', invalidated:true }
+      : { kind:record.kind, startId:record.startId, endId:record.endId, messageIds:record.messageIds, ...(record.source === 'batch' ? {source:'batch'} : {}) }),
     summaryQueue: [],
-    messages: nextMessages.map(m => {
-      if (!Object.hasOwn(m,'turnSummaryIndex') && !Object.hasOwn(m,'turnSummary')) return m;
-      if (retainedIds.has(m.id) && remap.has(m.turnSummaryIndex) && kept[remap.get(m.turnSummaryIndex)]?.kind === 'turn') {
-        const newIndex = remap.get(m.turnSummaryIndex);
-        return newIndex === m.turnSummaryIndex ? m : { ...m, turnSummaryIndex:newIndex };
+    messages: nextMessages.map(message => {
+      if (!Object.hasOwn(message,'turnSummaryIndex') && !Object.hasOwn(message,'turnSummary')) return message;
+      if (retainedIds.has(message.id) && remap.has(message.turnSummaryIndex) && kept[remap.get(message.turnSummaryIndex)]?.kind === 'turn') {
+        const newIndex = remap.get(message.turnSummaryIndex);
+        return newIndex === message.turnSummaryIndex ? message : { ...message, turnSummaryIndex:newIndex };
       }
-      const {turnSummaryIndex,turnSummary,...rest}=m;
+      const {turnSummaryIndex,turnSummary,...rest}=message;
       return rest;
     })
   };
@@ -206,7 +206,7 @@ export function buildTurnSummaryPatch(state, messageId, summary) {
   const index = linked?.kind === 'turn' && linked.endId === target.id ? linked.index : longTermSummaries.length;
   const summaryRanges = summaryRangesForState(state);
   const targetIndex = state.messages.indexOf(target);
-  const turn = memoryTurnWindows(state.messages).find(t => t.end === targetIndex);
+  const turn = memoryTurnWindows(state.messages).find(turn => turn.end === targetIndex);
   if (!turn) return null;
   summaryRanges[index] = makeSummaryRange(state.messages, 'turn', turn.start, turn.end);
   longTermSummaries[index] = summary;
@@ -227,10 +227,10 @@ export function normalizeSummaryContextTurns(value) {
 export function selectRecentTurnSummaries(state, beforeIndex, value) {
   const count = normalizeSummaryContextTurns(value);
   if (!count) return [];
-  const numbers = new Map(memoryTurnWindows(state.messages || []).map((turn,i)=>[turn.end,i+1]));
+  const numbers = new Map(memoryTurnWindows(state.messages || []).map((turn,turnIndex)=>[turn.end,turnIndex+1]));
   return resolveSummaryRecords(state)
     .filter(record=>record.kind==='turn' && record.end<beforeIndex && typeof record.summary==='string' && record.summary.trim())
-    .sort((a,b)=>a.end-b.end)
+    .sort((left,right)=>left.end-right.end)
     .slice(-count)
     .map(record=>({id:numbers.get(record.end),summary:record.summary}));
 }
@@ -244,21 +244,21 @@ export function appendBatchTurnSummaries(state, plan, summaries) {
   }
   const longTermSummaries=[...(state.longTermSummaries||[])];
   const summaryRanges=summaryRangesForState(state);
-  const covered=new Set(resolveSummaryRecords(state).filter(r=>r.kind!=='unknown').flatMap(r=>r.messageIds));
+  const covered=new Set(resolveSummaryRecords(state).filter(record=>record.kind!=='unknown').flatMap(record=>record.messageIds));
   const allIds=new Map();
   for (const message of state.messages) allIds.set(message.id,(allIds.get(message.id)||0)+1);
   const links=new Map();
-  for (const [i,turn] of turns.entries()) {
+  for (const [turnIndex,turn] of turns.entries()) {
     const range=makeSummaryRange(state.messages,'turn',turn.start,turn.end);
     if (range.kind!=='turn' || range.messageIds.some(id=>covered.has(id)||allIds.get(id)!==1))
       throw Error('Phạm vi lượt bị trùng hoặc đã có tóm tắt.');
-    const summary=summaries[i].trim();
+    const summary=summaries[turnIndex].trim();
     links.set(turn.end,{turnSummary:summary,turnSummaryIndex:longTermSummaries.length});
     longTermSummaries.push(summary);
     summaryRanges.push({...range,source:'batch'});
   }
   // One state update commits every record and its message link, or none.
-  return {longTermSummaries,summaryRanges,messages:state.messages.map((message,i)=>links.has(i)?{...message,...links.get(i)}:message)};
+  return {longTermSummaries,summaryRanges,messages:state.messages.map((message,messageIndex)=>links.has(messageIndex)?{...message,...links.get(messageIndex)}:message)};
 }
 
 export function normalizeTurnHistoryKeep(value) {

@@ -13,8 +13,8 @@ function targetTurns(history, firstTurn, characterName, extractStoryContent) {
   if (!Number.isSafeInteger(firstTurn) || firstTurn<1 || !windows.length || windows.at(-1).end!==history.length-1) {
     throw Error('Dữ liệu đầu vào không có phạm vi lượt hoàn chỉnh.');
   }
-  return windows.map((window,i)=>({
-    id:firstTurn+i,
+  return windows.map((window,turnIndex)=>({
+    id:firstTurn+turnIndex,
     messages:history.slice(window.start,window.end+1).map(message=>({
       role:message.role, name:message.role==='user'?'User':message.role==='model'?characterName:'System',
       content:extractStoryContent(message.content)

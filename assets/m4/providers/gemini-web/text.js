@@ -65,8 +65,8 @@ export function normalizeGeminiWebCatalog(payload) {
   if(typeof models==='string')try{models=JSON.parse(models);}catch{models=[];}
   if(!Array.isArray(models))return [];
   const map=new Map(),duplicates=new Set();
-  for(const m of models){
-    const id=String(m?.id||''),name=String(m?.name||'').trim().slice(0,120);
+  for(const model of models){
+    const id=String(model?.id||''),name=String(model?.name||'').trim().slice(0,120);
     if(!/^gemini-[a-z0-9._-]{1,120}$/.test(id)||!name)continue;
     if(map.has(id))duplicates.add(id);
     map.set(id,{id,name});

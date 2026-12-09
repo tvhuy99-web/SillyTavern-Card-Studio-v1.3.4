@@ -4,7 +4,7 @@ export function buildConnectionProfileActions({ activeProvider, updateSetting, w
     const handleSelectSavedProfile = id => {
       if(activeProvider==='gemini_web'){
         updateSetting(webProfileKey,id);
-        const matched=(profiles||[]).find(p=>p.id===id&&p.provider==='gemini_web');
+        const matched=(profiles||[]).find(profile=>profile.id===id&&profile.provider==='gemini_web');
         if(matched){handleModelChange(matched.chatModel||'auto');updateSetting(webThinkingKey,matched.thinkingLevel||'default');updateSetting(webModeKey,normalizeGeminiWebMode(matched.webMode));}
         return;
       }
@@ -13,7 +13,7 @@ export function buildConnectionProfileActions({ activeProvider, updateSetting, w
         if (!isAuxTab) setProfileId('');
         return;
       }
-      const matched = (profiles || []).find(p => p.id === id);
+      const matched = (profiles || []).find(profile => profile.id === id);
       if (!matched) return;
       const pType = matched.provider || 'proxy';
       if (pType === 'proxy') {
@@ -67,8 +67,8 @@ export function buildConnectionProfileActions({ activeProvider, updateSetting, w
         else {setProfileId(nextId);if(isAuxTab)updateSetting('aux_profile_id',nextId);}
         showToast(`Đã lưu cấu hình "${cleanName}".`, 'success');
       } else if (profileDialogMode === 'rename' && selectedProfile) {
-        const nextProfiles = (profiles || []).map(p => (
-          p.id === selectedProfile.id ? { ...p, name: cleanName } : p
+        const nextProfiles = (profiles || []).map(profile => (
+          profile.id === selectedProfile.id ? { ...profile, name: cleanName } : profile
         ));
         setProfiles(nextProfiles);
         saveProfiles(nextProfiles);
@@ -80,7 +80,7 @@ export function buildConnectionProfileActions({ activeProvider, updateSetting, w
     const handleDeleteProfile = () => {
       if (!selectedProfile) return;
       if (!window.confirm(`Xóa cấu hình "${selectedProfile.name}"?`)) return;
-      const nextProfiles = (profiles || []).filter(p => p.id !== selectedProfile.id);
+      const nextProfiles = (profiles || []).filter(profile => profile.id !== selectedProfile.id);
       setProfiles(nextProfiles);
       saveProfiles(nextProfiles);
       if (profileId === selectedProfile.id) setProfileId('');
@@ -118,7 +118,7 @@ export function buildConnectionProfileActions({ activeProvider, updateSetting, w
           provider: item.provider || activeProvider,
         }));
         if (!valid.length) throw new Error('Tệp cấu hình không hợp lệ.');
-        const existingIds = new Set((profiles || []).map(p => p.id));
+        const existingIds = new Set((profiles || []).map(profile => profile.id));
         const merged = [...(profiles || []), ...valid.map(item => (
           existingIds.has(item.id) ? { ...item, id: `${item.id}_${Date.now()}` } : item
         ))];

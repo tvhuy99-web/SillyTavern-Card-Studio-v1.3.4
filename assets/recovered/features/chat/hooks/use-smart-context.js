@@ -53,7 +53,7 @@ export function useSmartContext(dependencies) {
                 setSessionData({ summaryQueue: [] });
                 return;
             }
-            const ids=Array.from({length:plan.lastTurn-plan.firstTurn+1},(_,i)=>plan.firstTurn+i);
+            const ids=Array.from({length:plan.lastTurn-plan.firstTurn+1},(_,offset)=>plan.firstTurn+offset);
             const summaries=parseBatchSummaryResponse(response,ids,tag);
             const patch=appendBatchTurnSummaries(readState(),plan,summaries);
             setSessionData({ ...patch, summaryQueue: [] });
@@ -95,7 +95,7 @@ export function useSmartContext(dependencies) {
             if (isCurrent() && now.mode===capture.mode && now.epoch===capture.epoch && sameHistory(record.start, history) && sameSummaries(prior, ranges)) {
                 const [summary]=parseBatchSummaryResponse(response,[firstTurn],tag);
                 const updated = [...prior]; updated[index] = summary;
-                const messages=record.kind==='turn'?readState().messages.map((message,i)=>i===record.end?{...message,turnSummary:summary,turnSummaryIndex:index}:message):readState().messages;
+                const messages=record.kind==='turn'?readState().messages.map((message,messageIndex)=>messageIndex===record.end?{...message,turnSummary:summary,turnSummaryIndex:index}:message):readState().messages;
                 setSessionData({ longTermSummaries: updated, summaryRanges: ranges, messages });
                 dependencies.dispatchSystemLog('script-success', 'system', 'Đã cập nhật lại nội dung tóm tắt #' + (index+1) + '.');
             }
