@@ -290,11 +290,11 @@ export function createLorebookLibrary(getDependencies) {
     return (0, jsxRuntime.jsxs)("div", {
       className: "max-w-4xl mx-auto space-y-5",
       children: [
-        isJsonImportOpen && jsxRuntime.jsx(JsonImportDialog, {
+        ...(isJsonImportOpen ? [jsxRuntime.jsx(JsonImportDialog, {
           onClose: () => setIsJsonImportOpen(false),
           onImport: async (file, name) => { const record = await importLorebookStrict(file, name); setSelectedId(record.name); },
           showToast
-        }),
+        })] : []),
         (0, jsxRuntime.jsxs)("div", {
           className: "bg-slate-800/50 p-4 rounded-xl border border-slate-700/60 space-y-3",
           children: [

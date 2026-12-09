@@ -9,10 +9,9 @@ export function createPastedJsonFile(name, content) {
 }
 
 export function createJsonImportDialog(getDependencies) {
-  const { react } = getDependencies();
-  const { useDialogFocus } = createDialogFocusHook({react});
   return function JsonImportDialog({onImport,onClose,showToast}) {
-    const {jsxRuntime} = getDependencies();
+    const {react,jsxRuntime} = getDependencies();
+    const {useDialogFocus} = react.useMemo(() => createDialogFocusHook({react}), [react]);
     const [name,setName] = react.useState('');
     const [content,setContent] = react.useState('');
     const [busy,setBusy] = react.useState(false);
