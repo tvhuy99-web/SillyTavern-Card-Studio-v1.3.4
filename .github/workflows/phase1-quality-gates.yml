@@ -48,7 +48,7 @@ jobs:
 
       - name: Install pinned architecture audit parser and references
         run: |
-          git fetch --no-tags --depth=1 origin d7b483fbe6d3663c313a4e4523b208156b801396 2abd57d73301389ba00319a8898171ab3bfe0ec8 8f4e6889e9730711d423a1f62e1942d623777490 e8c15a2399f80ba3fd1cee27d481d61b55778dcb
+          git fetch --no-tags --depth=1 origin d7b483fbe6d3663c313a4e4523b208156b801396 2abd57d73301389ba00319a8898171ab3bfe0ec8 8f4e6889e9730711d423a1f62e1942d623777490 95bb2e850941ff1967b4bfe88f8c5c6ecb6b0a06
           npm install --prefix "$RUNNER_TEMP/f02-audit" --no-save --package-lock=false --ignore-scripts --no-audit --no-fund typescript@5.8.3
           echo "TYPESCRIPT_PATH=$RUNNER_TEMP/f02-audit/node_modules/typescript" >> "$GITHUB_ENV"
 

@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const { inventory, compareInventories } = require('./audit-f02-factory-parity.cjs');
 const root = new URL('../', import.meta.url);
 const git = args => execFileSync('git', args, {cwd:fileURLToPath(root),encoding:'utf8',maxBuffer:32 * 1024 * 1024});
-const reviewed = 'e8c15a2399f80ba3fd1cee27d481d61b55778dcb';
+const reviewed = '95bb2e850941ff1967b4bfe88f8c5c6ecb6b0a06';
 const accepted = '8f4e6889e9730711d423a1f62e1942d623777490';
 const isSource = name => name.startsWith('src/') && !name.startsWith('src/vendor/') && name.endsWith('.js');
 const read = name => readFile(new URL(name,root),'utf8');
