@@ -10,6 +10,12 @@ export const productionOutput = 'assets/app-production-v1.3.6.js';
 export const runtimeCoreOutput = 'assets/card-runtime-core-builder-v1.3.6.js';
 export const runtimeRendererOutput = 'assets/card-runtime-renderer-v1.3.6.js';
 export const copiedAssets = Object.freeze([
+  Object.freeze(['src/ui/settings/connection-options-menu.js', 'assets/m6/ui/settings/connection-options-menu.js']),
+  Object.freeze(['src/ui/settings/connection-profile-actions.js', 'assets/m6/ui/settings/connection-profile-actions.js']),
+  Object.freeze(['src/ui/settings/connection-provider-fields.js', 'assets/m6/ui/settings/connection-provider-fields.js']),
+  Object.freeze(['src/features/world-info/ui/lorebook-library-dialogs.js', 'assets/recovered/features/world-info/ui/lorebook-library-dialogs.js']),
+  Object.freeze(['src/features/world-info/ui/lorebook-library-items.js', 'assets/recovered/features/world-info/ui/lorebook-library-items.js']),
+  Object.freeze(['src/features/characters/ui/character-export.js', 'assets/recovered/features/characters/ui/character-export.js']),
   Object.freeze(['src/platform/library-runtime.js', 'assets/recovered/platform/library-runtime.js']),
   Object.freeze(['src/providers/common/host-provider-bindings.js', 'assets/recovered/providers/common/host-provider-bindings.js']),
   Object.freeze(['src/core/async/optional-module.js', 'assets/recovered/core/async/optional-module.js']),

@@ -1,96 +1,11 @@
+import { renderLorebookLibraryDialogs } from './lorebook-library-dialogs.js';
 import { createJsonImportDialog } from '../../../ui/components/json-import-dialog.js';
 import { createChoiceSelect } from "../../../ui/components/dialog-focus.js";
 import { filterLorebookEntries, deleteSelectedLorebookEntries, pruneExhaustedLorebookLinks } from "../entry-deletion.js";
 
 const CHAR_BOOK_PREFIX = "__char__:";
 
-export function createLorebookListItem(getDependencies) {
-  return function LorebookListItem({
-    lorebook,
-    onEdit,
-    onDelete
-  }) {
-    const { jsxRuntime } = getDependencies();
-    const entryCount = lorebook.book?.entries?.length || 0;
-    return (0, jsxRuntime.jsxs)("div", {
-      className: "bg-slate-800 border border-slate-700 rounded-xl overflow-hidden flex flex-col h-full group",
-      children: [
-        (0, jsxRuntime.jsx)("div", {
-          onClick: onEdit,
-          onKeyDown: event => {
-            if (event.key === "Enter" || event.key === " ") {
-              event.preventDefault();
-              onEdit();
-            }
-          },
-          role: "button",
-          tabIndex: 0,
-          className: "p-4 flex-grow cursor-pointer hover:bg-slate-750 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 flex flex-col items-center justify-center min-h-[100px]",
-          children: (0, jsxRuntime.jsxs)("h3", {
-            className: "text-lg font-bold text-slate-200 group-hover:text-sky-400 text-center leading-snug break-words w-full",
-            children: [lorebook.name, (0, jsxRuntime.jsxs)("span", {
-              className: "ml-2 text-slate-500 text-base font-normal whitespace-nowrap",
-              children: ["(", entryCount, ")"]
-            })]
-          })
-        }),
-        (0, jsxRuntime.jsxs)("div", {
-          className: "grid grid-cols-2 border-t border-slate-700 bg-slate-900/30",
-          children: [
-            (0, jsxRuntime.jsx)("button", {
-              type: "button",
-              onClick: event => {
-                event.stopPropagation();
-                onDelete();
-              },
-              className: "p-3 text-sm font-bold text-red-400/80 hover:text-red-300 hover:bg-red-900/20 border-r border-slate-700",
-              children: "Xóa"
-            }),
-            (0, jsxRuntime.jsx)("button", {
-              type: "button",
-              onClick: event => {
-                event.stopPropagation();
-                onEdit();
-              },
-              className: "p-3 text-sm font-bold text-sky-400/80 hover:text-sky-300 hover:bg-sky-900/20",
-              children: "Sửa"
-            })
-          ]
-        })
-      ]
-    });
-  };
-}
-
-export function createLorebookUploadControl(getDependencies) {
-  return function LorebookUploadControl({
-    onUpload,
-    isLoading
-  }) {
-    const { LoadingIndicator, jsxRuntime } = getDependencies();
-    return (0, jsxRuntime.jsxs)("div", {
-      onClick: isLoading ? undefined : onUpload,
-      onKeyDown: event => {
-        if (!isLoading && (event.key === "Enter" || event.key === " ")) {
-          event.preventDefault();
-          onUpload();
-        }
-      },
-      role: "button",
-      tabIndex: isLoading ? -1 : 0,
-      "aria-disabled": isLoading,
-      "aria-label": "Tải lên Sổ tay Mới",
-      className: "border-2 border-dashed border-slate-700 rounded-xl p-6 flex flex-col items-center justify-center text-center h-full min-h-[140px] focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 " + (isLoading ? "opacity-50 cursor-not-allowed" : "hover:border-sky-500/50 hover:bg-slate-800/30 cursor-pointer group"),
-      children: [
-        isLoading ? (0, jsxRuntime.jsx)(LoadingIndicator, { message: "" }) : null,
-        (0, jsxRuntime.jsx)("h3", {
-          className: "text-sm font-bold text-slate-300 group-hover:text-white",
-          children: "Tải lên Sổ tay Mới"
-        })
-      ]
-    });
-  };
-}
+export { createLorebookListItem, createLorebookUploadControl } from './lorebook-library-items.js';
 
 export function createLorebookLibrary(getDependencies) {
   const ChoiceSelect = createChoiceSelect(getDependencies);
@@ -544,93 +459,7 @@ export function createLorebookLibrary(getDependencies) {
                 children: "Chưa có sổ tay nào. Hãy tạo mới hoặc nhập từ Tùy chọn khác."
               })
             }),
-        nameDialogMode && (0, jsxRuntime.jsx)("div", {
-          className: "fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4",
-          onClick: () => setNameDialogMode(null),
-          children: (0, jsxRuntime.jsxs)("div", {
-            role: "dialog",
-            "aria-modal": "true",
-            "aria-label": nameDialogMode === "create" ? "Tạo mới sổ tay" : nameDialogMode === "rename" ? "Đổi tên sổ tay" : "Nhân bản sổ tay",
-            className: "w-full max-w-sm bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-5 space-y-4",
-            onClick: event => event.stopPropagation(),
-            children: [
-              (0, jsxRuntime.jsx)("h3", {
-                className: "text-lg font-bold text-slate-100",
-                children: nameDialogMode === "create" ? "Tạo mới sổ tay" : nameDialogMode === "rename" ? "Đổi tên sổ tay" : "Nhân bản thành sổ tay độc lập"
-              }),
-              (0, jsxRuntime.jsx)("input", {
-                type: "text",
-                "aria-label": "Tên sổ tay",
-                value: nameInput,
-                onChange: event => setNameInput(event.target.value),
-                placeholder: "Nhập tên sổ tay...",
-                className: "w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500"
-              }),
-              (0, jsxRuntime.jsxs)("div", {
-                className: "flex justify-end gap-2",
-                children: [
-                  (0, jsxRuntime.jsx)("button", {
-                    type: "button",
-                    onClick: () => setNameDialogMode(null),
-                    className: "px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-semibold",
-                    children: "Hủy"
-                  }),
-                  (0, jsxRuntime.jsx)("button", {
-                    type: "button",
-                    onClick: handleConfirmNameDialog,
-                    className: "px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold",
-                    children: "Đồng ý"
-                  })
-                ]
-              })
-            ]
-          })
-        }),
-        isMergeDialogOpen && (0, jsxRuntime.jsx)("div", {
-          className: "fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4",
-          onClick: () => setIsMergeDialogOpen(false),
-          children: (0, jsxRuntime.jsxs)("div", {
-            role: "dialog",
-            "aria-modal": "true",
-            "aria-label": "Gộp sổ tay",
-            className: "w-full max-w-sm bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-5 space-y-4",
-            onClick: event => event.stopPropagation(),
-            children: [
-              (0, jsxRuntime.jsx)("h3", {
-                className: "text-lg font-bold text-slate-100",
-                children: "Gộp sổ tay"
-              }),
-              (0, jsxRuntime.jsx)(ChoiceSelect, {
-                "aria-label": "Chọn sổ tay cần gộp",
-                value: mergeSourceId,
-                onChange: event => setMergeSourceId(event.target.value),
-                className: "w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-2.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-sky-500",
-                children: mergeCandidates.map(book => (0, jsxRuntime.jsx)("option", {
-                  value: book.id,
-                  children: book.label
-                }, book.id))
-              }),
-              (0, jsxRuntime.jsxs)("div", {
-                className: "flex justify-end gap-2",
-                children: [
-                  (0, jsxRuntime.jsx)("button", {
-                    type: "button",
-                    onClick: () => setIsMergeDialogOpen(false),
-                    className: "px-4 py-2 rounded-lg bg-slate-700 hover:bg-slate-600 text-slate-200 text-sm font-semibold",
-                    children: "Hủy"
-                  }),
-                  (0, jsxRuntime.jsx)("button", {
-                    type: "button",
-                    disabled: !mergeSourceId,
-                    onClick: handleConfirmMerge,
-                    className: "px-4 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white text-sm font-semibold disabled:opacity-40",
-                    children: "Đồng ý"
-                  })
-                ]
-              })
-            ]
-          })
-        }),
+        ...renderLorebookLibraryDialogs({ jsxRuntime, ChoiceSelect, nameDialogMode, setNameDialogMode, nameInput, setNameInput, handleConfirmNameDialog, isMergeDialogOpen, setIsMergeDialogOpen, mergeSourceId, setMergeSourceId, mergeCandidates, handleConfirmMerge }),
         (0, jsxRuntime.jsx)(FileNameDialog, {
           isOpen: isExportDialogOpen,
           onClose: () => setIsExportDialogOpen(false),

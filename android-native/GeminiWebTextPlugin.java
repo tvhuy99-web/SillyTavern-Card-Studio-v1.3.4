@@ -26,17 +26,18 @@ import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONArray;
 import org.json.JSONObject;
-import java.util.ArrayDeque;
 import java.util.UUID;
 import java.util.function.Consumer;
 
 @CapacitorPlugin(name = "GeminiWebText")
 public class GeminiWebTextPlugin extends Plugin {
-    private static final long GENERATION_MS = 600_000L, PAGE_MS = 45_000L, PICKER_MS = 12_000L, POLL_MS = 200L;
+    private static final long GENERATION_MS = 600_000L, PAGE_MS = 45_000L, POLL_MS = 200L;
+    static final long PICKER_MS = 12_000L;
     private static final int CHUNK_SIZE = 2000;
     private static final String PREFS_NAME = "gemini_web_page_preferences";
     private static final String PREFS_SHOW_PAGE = "show_gemini_web_page";
-    private final ArrayDeque<JSONObject> journal = new ArrayDeque<>();
+    private final GeminiWebJournal journal = new GeminiWebJournal();
+    private final GeminiWebPicker picker = new GeminiWebPicker(this);
     private final Handler handler = new Handler(Looper.getMainLooper());
     private WebView view;
     private AiStudioPanel panel;
@@ -46,7 +47,7 @@ public class GeminiWebTextPlugin extends Plugin {
     private Job active;
     private final NativeRequestLedger cancelled = new NativeRequestLedger();
 
-    private static final class Job {
+    static final class Job {
         final PluginCall call;
         final String id, prompt, model, thinking, mode;
         final long started = SystemClock.elapsedRealtime();
@@ -133,7 +134,7 @@ public class GeminiWebTextPlugin extends Plugin {
         });
     }
 
-    private void presentation(boolean show) {
+    void presentation(boolean show) {
         visible = show;
         saveVisibility(show);
         if (panel != null) panel.present(show);
@@ -184,7 +185,7 @@ public class GeminiWebTextPlugin extends Plugin {
         view.loadUrl(GeminiWebOrigin.HOME);
     }
 
-    private void evaluate(String method, ValueCallback<String> result) {
+    void evaluate(String method, ValueCallback<String> result) {
         WebView current = view;
         if (current == null || !GeminiWebOrigin.isGemini(current.getUrl())) { result.onReceiveValue(null); return; }
         String code = "(() => { if(location.origin !== 'https://gemini.google.com') return null; "
@@ -198,41 +199,22 @@ public class GeminiWebTextPlugin extends Plugin {
     }
 
     private JSONObject object(String raw) { try { return new JSONObject(raw); } catch (Exception invalid) { return new JSONObject(); } }
-    private JSONArray array(String raw) { try { return new JSONArray(raw); } catch (Exception invalid) { return new JSONArray(); } }
-    private boolean owns(Job j) { return !destroyed && active == j; }
-    private void eval(Job j, String method, Consumer<JSONObject> callback) {
+    JSONArray array(String raw) { try { return new JSONArray(raw); } catch (Exception invalid) { return new JSONArray(); } }
+    boolean owns(Job j) { return !destroyed && active == j; }
+    void eval(Job j, String method, Consumer<JSONObject> callback) {
         if (!owns(j)) return;
         evaluate(method, raw -> { if (owns(j)) callback.accept(object(raw)); });
     }
-    private void later(Job j, long ms, Runnable task) { handler.postDelayed(() -> { if (owns(j)) task.run(); }, ms); }
-    private String quote(String value) { return JSONObject.quote(value); }
+    void later(Job j, long ms, Runnable task) { handler.postDelayed(() -> { if (owns(j)) task.run(); }, ms); }
+    String quote(String value) { return JSONObject.quote(value); }
     private void clear(Job j) {
         if (j.watchdog != null) handler.removeCallbacks(j.watchdog);
         if (active == j) active = null;
     }
 
-    private void trace(Job j, String stage, JSONObject details) {
-        j.stage = stage;
-        try {
-            JSONObject entry = new JSONObject();
-            entry.put("time", System.currentTimeMillis());
-            entry.put("elapsedMs", SystemClock.elapsedRealtime() - j.started);
-            entry.put("requestId", j.id);
-            entry.put("operation", j.catalog ? "catalog" : "generate");
-            entry.put("webMode", j.mode);
-            entry.put("model", j.model);
-            entry.put("thinking", j.thinking);
-            entry.put("stage", stage);
-            if (details != null) entry.put("detail", details);
-            String signature = stage + "|" + (details == null ? "" : details.toString());
-            if (signature.equals(j.lastDetail)) return;
-            j.lastDetail = signature;
-            while (journal.size() >= 180) journal.removeFirst();
-            journal.addLast(entry);
-        } catch (Exception ignored) {}
-    }
+    void trace(Job j, String stage, JSONObject details) { journal.trace(j, stage, details); }
 
-    private JSONObject detail(String key, String value) {
+    JSONObject detail(String key, String value) {
         JSONObject obj = new JSONObject();
         try { obj.put(key, value); } catch (Exception ignored) {}
         return obj;
@@ -241,8 +223,7 @@ public class GeminiWebTextPlugin extends Plugin {
     @PluginMethod public void getDiagnostics(PluginCall call) {
         ui(call, () -> {
             String id = call.getString("requestId", "");
-            JSONArray entries = new JSONArray();
-            for (JSONObject row : journal) if (id.isEmpty() || id.equals(row.optString("requestId"))) entries.put(row);
+            JSONArray entries = journal.entries(id);
             JSObject result = new JSObject();
             result.put("entries", entries);
             call.resolve(result);
@@ -253,7 +234,7 @@ public class GeminiWebTextPlugin extends Plugin {
         ui(call, () -> { journal.clear(); call.resolve(); });
     }
 
-    private void fail(Job j, String error) {
+    void fail(Job j, String error) {
         if (active != j) return;
         String failedStage = j.stage;
         trace(j, "FAILED", detail("reason", error + " | stage=" + failedStage));
@@ -266,7 +247,7 @@ public class GeminiWebTextPlugin extends Plugin {
         j.call.reject(error + " [" + failedStage + "; " + j.mode + "; " + j.id + "]");
     }
 
-    private void success(Job j, JSObject result) {
+    void success(Job j, JSObject result) {
         if (!owns(j)) return;
         trace(j, "COMPLETED", detail("result", j.catalog ? "catalog" : "text"));
         clear(j);
@@ -347,234 +328,13 @@ public class GeminiWebTextPlugin extends Plugin {
         eval(j, "probe()", probe -> {
             trace(j, "PAGE_READY", probe);
             if (probe.optBoolean("ready") && probe.optBoolean("fresh")) {
-                if (j.requiresTemporary()) temporary(j, SystemClock.elapsedRealtime() + PICKER_MS * 2);
-                else mode(j, SystemClock.elapsedRealtime() + PICKER_MS * 2);
+                if (j.requiresTemporary()) picker.temporary(j, SystemClock.elapsedRealtime() + PICKER_MS * 2);
+                else picker.mode(j, SystemClock.elapsedRealtime() + PICKER_MS * 2);
             } else later(j, 350, () -> waitPage(j, deadline));
         });
     }
 
-    private void temporary(Job j, long deadline) {
-        if (SystemClock.elapsedRealtime() >= deadline) {
-            presentation(true);
-            fail(j, "GEMINI_WEB_TEMPORARY_UNAVAILABLE: Không xác nhận được cuộc trò chuyện tạm thời. Chưa gửi nội dung.");
-            return;
-        }
-        eval(j, "probe()", probe -> {
-            trace(j, "TEMPORARY_CHECK", probe);
-            if (probe.optBoolean("fresh") && probe.optBoolean("temporary") && probe.optBoolean("ready")) {
-                if ("chat".equals(j.mode)) {
-                    if (j.catalog) catalog(j, SystemClock.elapsedRealtime() + PICKER_MS);
-                    else select(j, "model", j.model, () -> select(j, "thinking", j.thinking, () -> transferPromptChunk(j, 0)));
-                } else {
-                    mode(j, SystemClock.elapsedRealtime() + PICKER_MS * 2);
-                }
-                return;
-            }
-            if (!j.temporaryClicked && probe.optBoolean("fresh") && probe.optBoolean("ready")) {
-                eval(j, "startTemporary()", clicked -> {
-                    trace(j, "TEMPORARY_OPEN", clicked);
-                    j.temporaryClicked = clicked.optBoolean("clicked");
-                    later(j, 500, () -> temporary(j, deadline));
-                });
-            } else later(j, 400, () -> temporary(j, deadline));
-        });
-    }
-
-    private void mode(Job j, long deadline) {
-        if (SystemClock.elapsedRealtime() >= deadline) {
-            presentation(true);
-            fail(j, "GEMINI_WEB_MODE_UNAVAILABLE: Không xác nhận được chế độ " + j.mode + ". Chưa gửi nội dung.");
-            return;
-        }
-        eval(j, "probe()", probe -> {
-            trace(j, "WEB_MODE_CHECK", probe);
-            boolean tempOk = !j.requiresTemporary() || probe.optBoolean("temporary");
-            if (tempOk && probe.optBoolean("fresh") && j.mode.equals(probe.optString("mode")) && probe.optBoolean("ready")) {
-                if (j.catalog) catalog(j, SystemClock.elapsedRealtime() + PICKER_MS);
-                else select(j, "model", j.model, () -> select(j, "thinking", j.thinking, () -> transferPromptChunk(j, 0)));
-                return;
-            }
-            if (!j.modeClicked && tempOk && probe.optBoolean("fresh")) {
-                eval(j, "chooseMode(" + quote(j.mode) + ")", clicked -> {
-                    trace(j, "WEB_MODE_SWITCH", clicked);
-                    j.modeClicked = clicked.optBoolean("clicked");
-                    later(j, 500, () -> mode(j, deadline));
-                });
-            } else later(j, 400, () -> mode(j, deadline));
-        });
-    }
-
-    private void catalog(Job j, long deadline) {
-        if (SystemClock.elapsedRealtime() >= deadline) { fail(j, "GEMINI_WEB_MODEL_MENU_UNAVAILABLE"); return; }
-        eval(j, "open('model')", opened -> {
-            trace(j, "CATALOG_OPEN", opened);
-            if (!opened.optBoolean("ok")) { later(j, 350, () -> catalog(j, deadline)); return; }
-            catalogPoll(j, SystemClock.elapsedRealtime() + PICKER_MS, "", 0);
-        });
-    }
-
-    private void catalogPoll(Job j, long deadline, String previous, int stable) {
-        if (SystemClock.elapsedRealtime() >= deadline) { fail(j, "GEMINI_WEB_MODEL_EMPTY"); return; }
-        evaluate("options('model')", raw -> {
-            if (!owns(j)) return;
-            JSONArray models = array(raw);
-            String signature = models.toString();
-            JSONObject details = new JSONObject();
-            try { details.put("options", models); details.put("count", models.length()); } catch (Exception ignored) {}
-            trace(j, "CATALOG_OPTIONS", details);
-            int next = models.length() > 0 && signature.equals(previous) ? stable + 1 : 0;
-            if (next >= 2) {
-                catalogThinking(j, models);
-            } else later(j, 250, () -> catalogPoll(j, deadline, signature, next));
-        });
-    }
-
-    private void catalogThinking(Job j, JSONArray models) {
-        evaluate("hasThinkingControl()", raw -> {
-            if (!owns(j)) return;
-            if (!"true".equals(raw)) {
-                finishCatalog(j, models, new JSONArray());
-                return;
-            }
-            eval(j, "open('thinking')", opened -> {
-                if (!opened.optBoolean("ok")) {
-                    finishCatalog(j, models, new JSONArray());
-                    return;
-                }
-                catalogThinkingPoll(j, models, SystemClock.elapsedRealtime() + 2_500L);
-            });
-        });
-    }
-
-    private void catalogThinkingPoll(Job j, JSONArray models, long deadline) {
-        if (SystemClock.elapsedRealtime() >= deadline) {
-            finishCatalog(j, models, new JSONArray());
-            return;
-        }
-        evaluate("options('thinking')", raw -> {
-            if (!owns(j)) return;
-            JSONArray levels = array(raw);
-            if (levels.length() > 0) finishCatalog(j, models, levels);
-            else later(j, 250, () -> catalogThinkingPoll(j, models, deadline));
-        });
-    }
-
-    private void finishCatalog(Job j, JSONArray models, JSONArray thinkingLevels) {
-        eval(j, "close()", ignored -> later(j, 300, () -> eval(j, "probe()", probe -> {
-            trace(j, "CATALOG_MODE_CONFIRM", probe);
-            boolean tempOk = !j.requiresTemporary() || probe.optBoolean("temporary");
-            boolean modeOk = "chat".equals(j.mode) ? probe.optBoolean("temporary") : j.mode.equals(probe.optString("mode"));
-            if (!tempOk || !modeOk) { fail(j, "GEMINI_WEB_MODE_CHANGED"); return; }
-            JSObject result = new JSObject();
-            result.put("models", models);
-            result.put("thinkingLevels", thinkingLevels);
-            result.put("webMode", j.mode);
-            result.put("temporary", probe.optBoolean("temporary"));
-            success(j, result);
-        })));
-    }
-
-    private void select(Job j, String kind, String key, Runnable next) {
-        if ("default".equals(key) || "auto".equals(key)) {
-            trace(j, kind.toUpperCase() + "_PAGE_DEFAULT", detail("requested", key));
-            next.run();
-            return;
-        }
-        if ("thinking".equals(kind) && "task".equals(j.mode)) {
-            evaluate("hasThinkingControl()", raw -> {
-                if (!owns(j)) return;
-                if (!"true".equals(raw)) {
-                    trace(j, "THINKING_UNSUPPORTED_SKIPPED", detail("mode", j.mode));
-                    next.run();
-                    return;
-                }
-                selectControl(j, kind, key, next);
-            });
-            return;
-        }
-        selectControl(j, kind, key, next);
-    }
-
-    private void selectControl(Job j, String kind, String key, Runnable next) {
-        String args = quote(kind) + "," + quote(key);
-        eval(j, "verify(" + args + ")", current -> {
-            trace(j, kind.toUpperCase() + "_INITIAL", current);
-            if (current.optBoolean("ok")) { eval(j, "close()", ignored -> next.run()); return; }
-            openForSelect(j, kind, key, SystemClock.elapsedRealtime() + PICKER_MS, next);
-        });
-    }
-
-    private void openForSelect(Job j, String kind, String key, long deadline, Runnable next) {
-        if (SystemClock.elapsedRealtime() >= deadline) {
-            if ("thinking".equals(kind)) {
-                trace(j, "THINKING_UNSUPPORTED_SKIPPED", detail("reason", "OPEN_TIMEOUT"));
-                eval(j, "close()", ignored -> next.run());
-                return;
-            }
-            selectionFailure(j, kind);
-            return;
-        }
-        eval(j, "open(" + quote(kind) + ")", opened -> {
-            trace(j, kind.toUpperCase() + "_OPEN", opened);
-            if (!opened.optBoolean("ok")) { later(j, 350, () -> openForSelect(j, kind, key, deadline, next)); return; }
-            chooseWhenReady(j, kind, key, SystemClock.elapsedRealtime() + PICKER_MS, next);
-        });
-    }
-
-    private void chooseWhenReady(Job j, String kind, String key, long deadline, Runnable next) {
-        if (SystemClock.elapsedRealtime() >= deadline) {
-            if ("thinking".equals(kind)) {
-                trace(j, "THINKING_UNSUPPORTED_SKIPPED", detail("reason", "OPTIONS_EMPTY"));
-                eval(j, "close()", ignored -> next.run());
-                return;
-            }
-            selectionFailure(j, kind);
-            return;
-        }
-        evaluate("options(" + quote(kind) + ")", raw -> {
-            if (!owns(j)) return;
-            JSONArray options = array(raw);
-            int matches = 0;
-            for (int i = 0; i < options.length(); i++) {
-                JSONObject row = options.optJSONObject(i);
-                if (row == null) continue;
-                boolean match = key.equals(row.optString("id"));
-                JSONArray aliases = row.optJSONArray("aliases");
-                if (aliases != null) for (int n = 0; n < aliases.length(); n++) match = match || key.equals(aliases.optString(n));
-                if (match) matches++;
-            }
-            JSONObject details = new JSONObject();
-            try { details.put("options", options); details.put("matches", matches); details.put("requested", key); } catch (Exception ignored) {}
-            trace(j, kind.toUpperCase() + "_OPTIONS", details);
-            if (matches == 1) eval(j, "choose(" + quote(kind) + "," + quote(key) + ")", chosen -> {
-                trace(j, kind.toUpperCase() + "_CLICK", chosen);
-                if (!chosen.optBoolean("ok")) { selectionFailure(j, kind); return; }
-                later(j, 500, () -> verify(j, kind, key, SystemClock.elapsedRealtime() + PICKER_MS, false, next));
-            });
-            else later(j, 250, () -> chooseWhenReady(j, kind, key, deadline, next));
-        });
-    }
-
-    private void verify(Job j, String kind, String key, long deadline, boolean reopened, Runnable next) {
-        if (SystemClock.elapsedRealtime() >= deadline) { selectionFailure(j, kind); return; }
-        eval(j, "verify(" + quote(kind) + "," + quote(key) + ")", checked -> {
-            trace(j, kind.toUpperCase() + "_VERIFY", checked);
-            if (checked.optBoolean("ok")) eval(j, "close()", ignored -> next.run());
-            else if (!reopened && !checked.optBoolean("menuOpen")) {
-                eval(j, "open(" + quote(kind) + ")", opened -> {
-                    trace(j, kind.toUpperCase() + "_REOPEN", opened);
-                    later(j, 400, () -> verify(j, kind, key, deadline, true, next));
-                });
-            } else later(j, 350, () -> verify(j, kind, key, deadline, reopened, next));
-        });
-    }
-
-    private void selectionFailure(Job j, String kind) {
-        presentation(true);
-        fail(j, "GEMINI_WEB_" + ("model".equals(kind) ? "MODEL" : "THINKING") + "_UNAVAILABLE: Không xác nhận được lựa chọn trên trang Gemini. Xem nhật ký Gemini Web.");
-    }
-
-    private void transferPromptChunk(Job j, int offset) {
+    void transferPromptChunk(Job j, int offset) {
         if (!owns(j)) return;
         if (offset < j.prompt.length()) {
             int end = Math.min(offset + CHUNK_SIZE, j.prompt.length());
