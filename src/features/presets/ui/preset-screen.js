@@ -1,3 +1,4 @@
+import { copyJsonToClipboard, serializePresetJson, renderJsonExportMenuItem } from '../../../ui/components/json-clipboard.js';
 import { createJsonImportDialog } from '../../../ui/components/json-import-dialog.js';
 import { createChoiceSelect } from "../../../ui/components/dialog-focus.js";
 import { createBulkDeleteDialog } from "../../../ui/components/bulk-delete-dialog.js";
@@ -208,6 +209,7 @@ export function createPresetScreen(getDependencies) {
                           className: "w-full text-left px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed",
                           children: "Xuất"
                         }),
+                        renderJsonExportMenuItem({jsxRuntime,disabled:!activePreset,onClick:()=>runMenuAction(()=>copyJsonToClipboard(()=>serializePresetJson(activePreset),showToast))}),
                         (0, jsxRuntime.jsx)("button", {
                           type: "button",
                           role: "menuitem",
@@ -329,15 +331,7 @@ export function createPresetScreen(getDependencies) {
           onConfirm: fileName => {
             if (!activePreset) return;
             try {
-              const exportPreset = JSON.parse(JSON.stringify(activePreset));
-              delete exportPreset.prompt_order;
-              Object.keys(exportPreset).forEach(key => {
-                if (exportPreset[key] === null || exportPreset[key] === undefined) delete exportPreset[key];
-                if (Array.isArray(exportPreset[key]) && exportPreset[key].length === 0 && (key === "stopping_strings" || key === "custom_stopping_strings")) {
-                  delete exportPreset[key];
-                }
-              });
-              const downloadUrl = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(exportPreset, null, 2));
+              const downloadUrl = "data:text/json;charset=utf-8," + encodeURIComponent(serializePresetJson(activePreset));
               const anchor = document.createElement("a");
               anchor.setAttribute("href", downloadUrl);
               anchor.setAttribute("download", fileName);

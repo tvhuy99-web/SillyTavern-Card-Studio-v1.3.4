@@ -1,3 +1,4 @@
+import { copyJsonToClipboard, serializeLorebookJson, renderJsonExportMenuItem } from '../../../ui/components/json-clipboard.js';
 import { renderLorebookLibraryDialogs } from './lorebook-library-dialogs.js';
 import { createJsonImportDialog } from '../../../ui/components/json-import-dialog.js';
 import { createChoiceSelect } from "../../../ui/components/dialog-focus.js";
@@ -396,6 +397,7 @@ export function createLorebookLibrary(getDependencies) {
                           className: "w-full text-left px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed",
                           children: "Xuất"
                         }),
+                        renderJsonExportMenuItem({jsxRuntime,disabled:!activeBook,onClick:()=>runMenuAction(()=>copyJsonToClipboard(()=>serializeLorebookJson(activeBook),showToast))}),
                         !isCharacterDefault && (0, jsxRuntime.jsx)("button", {
                           type: "button",
                           role: "menuitem",
@@ -466,10 +468,7 @@ export function createLorebookLibrary(getDependencies) {
           onConfirm: fileName => {
             if (!activeBook) return;
             try {
-              const payload = activeBook.kind === "standalone"
-                ? activeBook.record.book
-                : { name: activeBook.name, entries: activeBook.entries };
-              const downloadUrl = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(payload, null, 2));
+              const downloadUrl = "data:text/json;charset=utf-8," + encodeURIComponent(serializeLorebookJson(activeBook));
               const anchor = document.createElement("a");
               anchor.setAttribute("href", downloadUrl);
               anchor.setAttribute("download", fileName);

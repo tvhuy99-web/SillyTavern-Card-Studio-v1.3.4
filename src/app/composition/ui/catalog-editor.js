@@ -43,7 +43,7 @@ export function composeCatalogEditorUi({
   var LorebookEntryList=__stsCreateLorebookEntryList(()=>({EntrySelectionControl: EntrySelectionControl, LorebookEntryDialog: LorebookEntryDialog, LorebookEntryCard: LorebookEntryCard, react: React, jsxRuntime}));
   var AttachLorebookDialog=__stsCreateAttachLorebookDialog(()=>({useDialogFocus: useDialogFocus, react: React, jsxRuntime}));
   var LorebookManager=__stsCreateLorebookManager(()=>({useEmbeddingSync: useEmbeddingSync, LorebookEntryList: LorebookEntryList, useDialogFocus: useDialogFocus, AttachLorebookDialog: AttachLorebookDialog, react: React, useToast, lorebookStore, jsxRuntime}));
-  var CharacterScreen=__stsCreateCharacterScreen(()=>({react: React, jsxRuntime, useToast, characterStore, CharacterDetailSections: CharacterDetailSections, NEW_CHARACTER_ID: NEW_CHARACTER_ID, LorebookManager: LorebookManager, emptyCharacterCard: emptyCharacterCard, CharacterTools: CharacterTools, Icon: Icon, LoadingIndicator: LoadingIndicator}));
+  var CharacterScreen=__stsCreateCharacterScreen(()=>({react: React, jsxRuntime, useToast, characterStore, buildExportCard, lorebookStore, CharacterDetailSections: CharacterDetailSections, NEW_CHARACTER_ID: NEW_CHARACTER_ID, LorebookManager: LorebookManager, emptyCharacterCard: emptyCharacterCard, CharacterTools: CharacterTools, Icon: Icon, LoadingIndicator: LoadingIndicator}));
   return {
     RpgDatabaseEditor, MythicConfigurationDialog, CharacterRpgSection, CharacterDetailSections,
     useDialogFocus, FileNameDialog, CharacterTools, EntryPositionControl,

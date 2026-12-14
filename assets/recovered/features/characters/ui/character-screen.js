@@ -1,3 +1,5 @@
+import { copyJsonToClipboard, renderJsonExportMenuItem } from '../../../ui/components/json-clipboard.js';
+import { prepareCharacterExport } from './character-export.js';
 import { createJsonImportDialog } from '../../../ui/components/json-import-dialog.js';
 import { createChoiceSelect } from '../../../ui/components/dialog-focus.js';
 const CHARACTER_TABS = [
@@ -18,6 +20,8 @@ export function createCharacterScreen(getDependencies) {
       emptyCharacterCard,
       react,
       CharacterTools,
+      buildExportCard,
+      lorebookStore,
       useToast,
       characterStore,
       LoadingIndicator,
@@ -44,6 +48,7 @@ export function createCharacterScreen(getDependencies) {
     const fileInputRef = (0, react.useRef)(null);
     const menuRef = (0, react.useRef)(null);
     const { showToast } = useToast();
+    const lorebooks = typeof lorebookStore === 'function' ? lorebookStore().lorebooks : [];
 
     const [draftCard, setDraftCard] = (0, react.useState)(emptyCharacterCard);
     const [draftAvatarUrl, setDraftAvatarUrl] = (0, react.useState)(null);
@@ -249,6 +254,7 @@ export function createCharacterScreen(getDependencies) {
                           className: "w-full text-left px-4 py-2.5 text-sm text-slate-200 hover:bg-slate-800 disabled:opacity-40 disabled:cursor-not-allowed",
                           children: "Xuất"
                         }),
+                        renderJsonExportMenuItem({jsxRuntime,disabled:!activeEntry||isNewCharacter,onClick:()=>runMenuAction(()=>copyJsonToClipboard(()=>JSON.stringify(buildExportCard(prepareCharacterExport(activeEntry.card,lorebooks)),null,2),showToast))}),
                         (0, jsxRuntime.jsx)("button", {
                           type: "button",
                           role: "menuitem",

@@ -10,7 +10,7 @@ import { createLorebookEntryCard as __stsCreateLorebookEntryCard } from "../../.
 import { createEntrySelectionControl as __stsCreateEntrySelectionControl, createLorebookEntryList as __stsCreateLorebookEntryList } from "../../../features/world-info/ui/lorebook-entry-list.js";
 import { createLorebookManager as __stsCreateLorebookManager } from "../../../features/world-info/ui/lorebook-manager.js";
 import { createFileNameDialog as __stsCreateFileNameDialog } from "../../../ui/components/file-name-dialog.js";
-import { buildSavedProbeTarget as __stsBuildSavedProbeTarget } from "../../../../m6/ui/settings/model-test-button.js";
+import { buildSavedProbeTarget as __stsBuildSavedProbeTarget } from "../../../ui/settings/model-test-button.js";
 import { createDialogFocusHook } from '../../../ui/components/dialog-focus.js';
 
 export function composeCatalogEditorUi({
@@ -43,7 +43,7 @@ export function composeCatalogEditorUi({
   var LorebookEntryList=__stsCreateLorebookEntryList(()=>({EntrySelectionControl: EntrySelectionControl, LorebookEntryDialog: LorebookEntryDialog, LorebookEntryCard: LorebookEntryCard, react: React, jsxRuntime}));
   var AttachLorebookDialog=__stsCreateAttachLorebookDialog(()=>({useDialogFocus: useDialogFocus, react: React, jsxRuntime}));
   var LorebookManager=__stsCreateLorebookManager(()=>({useEmbeddingSync: useEmbeddingSync, LorebookEntryList: LorebookEntryList, useDialogFocus: useDialogFocus, AttachLorebookDialog: AttachLorebookDialog, react: React, useToast, lorebookStore, jsxRuntime}));
-  var CharacterScreen=__stsCreateCharacterScreen(()=>({react: React, jsxRuntime, useToast, characterStore, CharacterDetailSections: CharacterDetailSections, NEW_CHARACTER_ID: NEW_CHARACTER_ID, LorebookManager: LorebookManager, emptyCharacterCard: emptyCharacterCard, CharacterTools: CharacterTools, Icon: Icon, LoadingIndicator: LoadingIndicator}));
+  var CharacterScreen=__stsCreateCharacterScreen(()=>({react: React, jsxRuntime, useToast, characterStore, buildExportCard, lorebookStore, CharacterDetailSections: CharacterDetailSections, NEW_CHARACTER_ID: NEW_CHARACTER_ID, LorebookManager: LorebookManager, emptyCharacterCard: emptyCharacterCard, CharacterTools: CharacterTools, Icon: Icon, LoadingIndicator: LoadingIndicator}));
   return {
     RpgDatabaseEditor, MythicConfigurationDialog, CharacterRpgSection, CharacterDetailSections,
     useDialogFocus, FileNameDialog, CharacterTools, EntryPositionControl,
