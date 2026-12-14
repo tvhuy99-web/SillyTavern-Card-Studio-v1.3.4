@@ -10,7 +10,7 @@ import { createLorebookEntryCard as __stsCreateLorebookEntryCard } from "../../.
 import { createEntrySelectionControl as __stsCreateEntrySelectionControl, createLorebookEntryList as __stsCreateLorebookEntryList } from "../../../features/world-info/ui/lorebook-entry-list.js";
 import { createLorebookManager as __stsCreateLorebookManager } from "../../../features/world-info/ui/lorebook-manager.js";
 import { createFileNameDialog as __stsCreateFileNameDialog } from "../../../ui/components/file-name-dialog.js";
-import { buildSavedProbeTarget as __stsBuildSavedProbeTarget } from "../../../ui/settings/model-test-button.js";
+import { buildSavedProbeTarget as __stsBuildSavedProbeTarget } from "../../../../m6/ui/settings/model-test-button.js";
 import { createDialogFocusHook } from '../../../ui/components/dialog-focus.js';
 
 export function composeCatalogEditorUi({
