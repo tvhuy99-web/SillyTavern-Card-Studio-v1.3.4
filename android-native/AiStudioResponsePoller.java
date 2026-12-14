@@ -38,6 +38,7 @@ final class AiStudioResponsePoller {
     private int responseNodes;
     private boolean everSawResponse;
     private boolean everSawBusy;
+    private boolean finalizing;
 
     AiStudioResponsePoller(
         Handler handler,
@@ -61,6 +62,7 @@ final class AiStudioResponsePoller {
         consecutiveIdlePolls = 0;
         everSawResponse = false;
         everSawBusy = false;
+        finalizing = false;
         lastChanged = now;
         lastCheckpoint = now;
     }
@@ -135,7 +137,7 @@ final class AiStudioResponsePoller {
             return;
         }
         AiStudioWebViewPolicy.evaluate(sessionWebView,
-            "JSON.stringify(window.__STS_AI_TEXT_V2__?.read()||{error:'SCRIPT_LOST'})",
+            "JSON.stringify(window.__STS_AI_TEXT_V2__?.read(" + finalizing + ")||{error:'SCRIPT_LOST'})",
             raw -> {
                 if (!isActiveCall.test(call)) return;
                 polls++;
@@ -152,7 +154,14 @@ final class AiStudioResponsePoller {
                     boolean busy = obj.optBoolean("busy", false);
                     everSawBusy |= busy;
 
+                    String finalStatus = obj.optString("finalStatus", "");
+                    if ("failed".equals(finalStatus)) {
+                        diagnostics.snapshotTrace("RESPONSE_CONTENT_INCOMPLETE", obj);
+                        onFail.accept("AI_STUDIO_RESPONSE_CONTENT_INCOMPLETE: Không xác nhận được nội dung thẻ thu gọn. Xem nhật ký AI Studio.");
+                        return;
+                    }
                     if (busy) {
+                        finalizing = false;
                         observedIdleSince = 0L;
                         consecutiveIdlePolls = 0;
                     } else {
@@ -180,9 +189,15 @@ final class AiStudioResponsePoller {
 
                         boolean terminal = AiStudioCompletionPolicy.isTerminal(busy, everSawBusy,
                             confirmedIdle, stable, consecutiveIdlePolls);
-                        if (terminal) {
+                        if (finalizing && !busy && "ready".equals(finalStatus)) {
+                            diagnostics.snapshotTrace("RESPONSE_CONTENT_VERIFIED", obj);
                             onComplete.onComplete(confirmedIdle, stable, consecutiveIdlePolls);
                             return;
+                        }
+                        if (terminal && !finalizing) {
+                            finalizing = true;
+                            diagnostics.trace("state", "RESPONSE_FINALIZING", "Verifying complete model answer",
+                                diagnostics.details("collapsedBlocks", obj.optInt("collapsedBlocks", 0)));
                         }
                     }
                     if (thoughtChanged && !latest.isEmpty()) emitSnapshot(latest);
