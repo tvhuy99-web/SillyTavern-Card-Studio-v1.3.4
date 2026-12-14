@@ -13,6 +13,8 @@ const serve=await createStaticHandler(dist);
 // Use the exact Java WebView script on a local browser fixture, without a Google account or network calls.
 const nativeSource=await readFile(join(root,'android-native/GeminiWebPageScripts.java'),'utf8');
 const nativeScript=nativeSource.split('static final String INSTALL = """\n')[1].split('\n        """;')[0].split('\n').map(line=>line.slice(8)).join('\n').replace(/\\\\/g,'\\');
+const studioSource=await readFile(join(root,'android-native/AiStudioPageScripts.java'),'utf8');
+const studioScript=studioSource.split('static final String INSTALL_JS = """\n')[1].split('\n        """;')[0].split('\n').map(line=>line.slice(8)).join('\n').replace(/\\\\/g,'\\');
 const profile=await mkdtemp(join(tmpdir(),'stcs-app-browser-'));
 let settle;const result=new Promise(resolve=>settle=resolve);
 const mime={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json; charset=utf-8','.svg':'image/svg+xml','.woff2':'font/woff2'};
@@ -25,6 +27,7 @@ const server=createServer(async(req,res)=>{
     if(req.method!=='GET'){res.writeHead(405).end();return;}
     const path=new URL(req.url,'http://localhost').pathname;
     if(path==='/__tests/gemini-web-install.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(nativeScript);return;}
+    if(path==='/__tests/ai-studio-install.js'){res.setHeader('Content-Type','text/javascript; charset=utf-8');res.end(studioScript);return;}
     if(!path.startsWith('/__tests/'))return serve(req,res);
     const base=fixtures;
     const file=resolve(base,'.'+path.slice('/__tests'.length));

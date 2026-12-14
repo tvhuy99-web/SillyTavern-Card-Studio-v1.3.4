@@ -1,3 +1,4 @@
+import { testAiStudioFixture } from './ai-studio-fixtures.js';
 import { testGeminiWebFixture } from './gemini-web-fixtures.js';
 const checks = [];
 const check = (condition, label) => { if (!condition) throw Error(label); checks.push(label); };
@@ -49,6 +50,7 @@ async function countRecords(dbName, stores) {
 let report;
 try {
   await testGeminiWebFixture(check);
+  await testAiStudioFixture(check);
   frame.src = '/index.html';
   await waitFor(() => doc()?.querySelector('.app-shell') && frame.contentWindow.__STS_BUILD_PIPELINE__?.status === 'production-active', 'React root and application bootstrap', 20000);
   check(doc().querySelector('h1')?.textContent === 'SillyTavern Card Studio', 'actual React header');

@@ -51,7 +51,7 @@ final class AiStudioPageScripts {
               return !node.closest?.(this.answerExclusions);
             },
             panels(container) {
-              if(!container?.querySelectorAll)return [];
+              if(!container?.querySelectorAll||!container.ownerDocument)return [];
               const scope=container.querySelector?.('.turn-content')||container;
               return Array.from(scope.querySelectorAll('details,mat-expansion-panel,ms-xml-tag,ms-cmark-xml-tag,[data-tag-name],[aria-expanded][aria-controls]')).filter(node=>{
                 if(!this.isAnswerNode(node))return false;

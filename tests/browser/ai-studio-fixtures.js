@@ -1,0 +1,38 @@
+export async function testAiStudioFixture(check){
+  const frame=document.createElement('iframe');
+  frame.style.cssText='position:fixed;top:0;left:0;width:480px;height:560px;background:white';
+  document.body.appendChild(frame);
+  try{
+    const doc=frame.contentDocument,win=frame.contentWindow;
+    doc.body.innerHTML='<ms-chat-turn style="display:block"><div class="chat-turn-container model"><div class="turn-content"><ms-cmark-node style="display:block"><p>Story.</p><details data-tag-name="status"><summary>status</summary><p>HP: 45</p><details data-tag-name="inner"><summary>inner</summary><p>Nested data.</p></details></details></ms-cmark-node></div><ms-chat-turn-options></ms-chat-turn-options></div></ms-chat-turn><details id="outside"><summary>Other</summary>Outside.</details>';
+    const code=await (await fetch('/__tests/ai-studio-install.js')).text();
+    win.Function(code)();
+    const api=win.__STS_AI_TEXT_V2__;
+    const first=api.output();
+    check(first.collapsedBlocks===2,'AI Studio detects nested collapsed answer blocks');
+    check(!first.text.includes('HP: 45'),'AI Studio initial rendered text omits collapsed data');
+    const pending=api.finalResponse(first);
+    check(pending.finalStatus==='pending','AI Studio does not complete while expanding collapsed data');
+    const expanded=api.finalResponse(api.output());
+    check(expanded.finalStatus==='ready'&&expanded.text.includes('<status>')&&expanded.text.includes('HP: 45')&&expanded.text.includes('<inner>')&&expanded.text.includes('</inner>')&&expanded.text.includes('</status>'),'AI Studio recovers nested tagged answer data');
+    check(!doc.getElementById('outside').open,'AI Studio never expands outside current answer');
+    const original='Story.\n<status>\nHP: 45\n</status>';
+    const clipboard=win.navigator.clipboard;
+    if(clipboard){
+      const own=Object.getOwnPropertyDescriptor(clipboard,'writeText');
+      const button=doc.createElement('button');button.textContent='Copy markdown';
+      button.onclick=()=>clipboard.writeText(original);
+      doc.querySelector('ms-chat-turn-options').append(button);
+      api.finalState=null;
+      const raw=api.finalResponse(api.output());
+      check(raw.finalSource==='copy-markdown'&&raw.text===original,'AI Studio captures explicit Markdown copy without writing actual clipboard');
+      check(Object.getOwnPropertyDescriptor(clipboard,'writeText')?.value===own?.value,'AI Studio restores clipboard function');
+    }
+    doc.querySelector('ms-chat-turn-options').replaceChildren();
+    doc.querySelector('.turn-content').innerHTML='<ms-cmark-node><details><summary>Unknown panel</summary><p>Unknown content</p></details></ms-cmark-node>';
+    api.finalState=null;
+    api.finalResponse(api.output());
+    api.finalState.since=Date.now()-7000;
+    check(api.finalResponse(api.output()).finalStatus==='failed','AI Studio refuses to silently complete unknown collapsed block');
+  }finally{frame.remove();}
+}
