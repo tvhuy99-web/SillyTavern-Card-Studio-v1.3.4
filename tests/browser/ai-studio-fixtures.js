@@ -8,6 +8,23 @@ export async function testAiStudioFixture(check){
     const code=await (await fetch('/__tests/ai-studio-install.js')).text();
     win.Function(code)();
     const api=win.__STS_AI_TEXT_V2__;
+    // Large real-DOM fixture: verify work counts, not flaky wall-clock speed.
+    const originalQuery=doc.querySelectorAll.bind(doc);
+    let allQueries=0,containsChecks=0;
+    doc.querySelectorAll=selector=>{if(selector==='*')allQueries++;return originalQuery(selector);};
+    const originalContains=win.Node.prototype.contains;
+    win.Node.prototype.contains=function(node){containsChecks++;return originalContains.call(this,node);};
+    const content=doc.querySelector('.turn-content');
+    const extra=doc.createElement('section');
+    extra.innerHTML=Array.from({length:1000},(_,index)=>'<ms-cmark-node><p>Paragraph '+index+'</p></ms-cmark-node>').join('');
+    content.append(extra);
+    const preview=api.read();
+    const repeated=api.read();
+    check(preview.text.includes('Paragraph 999')&&preview.scanMode==='direct','AI Studio long answer uses direct scoped extraction');
+    check(allQueries===0&&containsChecks===0,'AI Studio normal polling avoids full DOM scan and all-pairs contains');
+    check(repeated.textUnchanged&&!Object.hasOwn(repeated,'text')&&repeated.thinkingUnchanged,'AI Studio unchanged snapshots do not resend answer text');
+    extra.remove();doc.querySelectorAll=originalQuery;win.Node.prototype.contains=originalContains;
+    api.lastReadText=undefined;api.lastReadThinking=undefined;
     const first=api.output();
     check(first.collapsedBlocks===2,'AI Studio detects nested collapsed answer blocks');
     check(!first.text.includes('HP: 45'),'AI Studio initial rendered text omits collapsed data');

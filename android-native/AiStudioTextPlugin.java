@@ -143,9 +143,10 @@ public class AiStudioTextPlugin extends Plugin {
             call.reject("AI_STUDIO_PROMPT_EMPTY");
             return;
         }
-        onUi(call, () -> generationController.startGeneration(
-            call, prompt, requestedThinking, modelId, chatUrl
-        ));
+        onUi(call, () -> {
+            diagnostics.reportPreviousExit(getContext());
+            generationController.startGeneration(call, prompt, requestedThinking, modelId, chatUrl);
+        });
     }
 
     @PluginMethod

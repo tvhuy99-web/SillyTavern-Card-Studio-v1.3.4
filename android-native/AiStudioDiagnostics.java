@@ -1,5 +1,9 @@
 package com.tvhuy99.cardstudio;
 
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
+import android.content.Context;
+import android.os.Build;
 import android.net.Uri;
 import android.util.Log;
 
@@ -17,6 +21,7 @@ final class AiStudioDiagnostics {
 
     private final EventEmitter emitter;
     private String requestId = "";
+    private boolean previousExitReported;
 
     AiStudioDiagnostics(EventEmitter emitter) {
         this.emitter = emitter;
@@ -65,7 +70,28 @@ final class AiStudioDiagnostics {
         return d;
     }
 
+    // Read only Android's own exit metadata, never log a crash dump or user text.
+    void reportPreviousExit(Context context) {
+        if (previousExitReported || context == null || Build.VERSION.SDK_INT < 30) return;
+        previousExitReported = true;
+        try {
+            ActivityManager manager = context.getSystemService(ActivityManager.class);
+            if (manager == null) return;
+            for (ApplicationExitInfo info : manager.getHistoricalProcessExitReasons(null, 0, 5)) {
+                if (!context.getPackageName().equals(info.getProcessName())) continue;
+                trace("state", "PREVIOUS_PROCESS_EXIT", "Android recorded the previous application process exit", details(
+                    "reasonCode", info.getReason(), "status", info.getStatus(),
+                    "timestamp", info.getTimestamp(), "pssKb", info.getPss(), "rssKb", info.getRss(),
+                    "lowMemoryReportingSupported", ActivityManager.isLowMemoryKillReportSupported()));
+                break;
+            }
+        } catch (RuntimeException unavailable) {
+            trace("warn", "PREVIOUS_PROCESS_EXIT_UNAVAILABLE", "Android exit metadata unavailable", null);
+        }
+    }
+
     void snapshotTrace(String stage, JSONObject o) {
+        Runtime runtime = Runtime.getRuntime();
         trace("state", stage, "Browser UI diagnostic snapshot", details(
             "path", o.optString("path", ""), "ready", o.optString("ready", ""),
             "editors", o.optInt("editors", -1), "visibleEditors", o.optInt("visibleEditors", -1),
@@ -74,6 +100,10 @@ final class AiStudioDiagnostics {
             "modelTurns", o.optInt("modelTurns", -1), "cmarkNodes", o.optInt("cmarkNodes", -1),
             "rawModelNodes", o.optInt("rawModelNodes", -1),
             "responseMethod", o.optString("responseMethod", "none"),
+            "scanMode", o.optString("scanMode", "none"), "readMs", o.optInt("readMs", -1),
+            "candidateNodes", o.optInt("candidateNodes", 0), "textUnchanged", o.optBoolean("textUnchanged", false),
+            "javaHeapUsedKb", (runtime.totalMemory() - runtime.freeMemory()) / 1024L,
+            "javaHeapMaxKb", runtime.maxMemory() / 1024L,
             "finalSource", o.optString("finalSource", "none"), "finalStatus", o.optString("finalStatus", ""),
             "collapsedBlocks", o.optInt("collapsedBlocks", 0), "openedBlocks", o.optInt("openedBlocks", 0),
             "unresolvedBlocks", o.optInt("unresolvedBlocks", 0), "copyReason", o.optString("copyReason", ""),

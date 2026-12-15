@@ -164,6 +164,8 @@ final class AiStudioWebViewController {
 
                     @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                         if (view == sessionWebView) {
+                            diagnostics.trace("error", "RENDERER_GONE", "AI Studio WebView renderer terminated", diagnostics.details(
+                                "didCrash", detail.didCrash(), "priorityAtExit", detail.rendererPriorityAtExit()));
                             onRenderProcessGone.run();
                             releaseWebView();
                         }

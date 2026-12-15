@@ -49,7 +49,7 @@ function evaluate(outputText, responseAvailable) {
   };
   const window = {};
   vm.runInNewContext(installedJs, {window,document,location:{pathname:'/prompts/example'},Date}, {timeout:5000});
-  assert.equal(window.__STS_AI_TEXT_V2__.version,4);
+  assert.equal(window.__STS_AI_TEXT_V2__.version,5);
   return window.__STS_AI_TEXT_V2__.output();
 }
 
