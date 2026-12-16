@@ -38,7 +38,7 @@ public class MainActivity extends BridgeActivity {
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
                 if (rendererLost) return true;
                 rendererLost = true;
-                AiStudioDiagnostics.mainRendererLost(MainActivity.this, detail.didCrash(), detail.rendererPriorityAtExit());
+                AiStudioDiagnostics.mainRendererLost(detail.didCrash(), detail.rendererPriorityAtExit());
                 if (view.getParent() instanceof ViewGroup) ((ViewGroup) view.getParent()).removeView(view);
                 // Let BridgeActivity destroy its WebView on detach. Wait for the
                 // other clients sharing this renderer to finish their callbacks.

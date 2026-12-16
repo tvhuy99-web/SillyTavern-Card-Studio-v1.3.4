@@ -374,7 +374,6 @@ final class AiStudioGenerationController {
         responsePoller.releaseText();
         if (!webViewController.isPageDisplayEnabled()) webViewController.releaseWebView();
         if (done != null) done.resolve(result);
-        diagnostics.checkpoint("RESULT_SENT", latest.length());
     }
 
     void cancel(PluginCall call) {
