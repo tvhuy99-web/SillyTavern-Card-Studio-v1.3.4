@@ -386,6 +386,19 @@ function collectOfficialInteractiveBlocks(sourceText) {
   return Array.from(new Set(standaloneScripts));
 }
 
+// Reuse only the HTML split. Depth-sensitive scripts and substitutions
+// still run for each turn. Cache keys disappear with their history objects.
+const historyHtml = new WeakMap();
+function extractHistoryHtml(text, message) {
+  if (!message || typeof message !== 'object') return extractOfficialInteractiveResult(text);
+  let cached = historyHtml.get(message);
+  if (!cached || cached.text !== text) {
+    cached = { text, result: extractOfficialInteractiveResult(text) };
+    historyHtml.set(message, cached);
+  }
+  return { ...cached.result, interactiveHtmlBlocks: cached.result.interactiveHtmlBlocks.slice() };
+}
+
 function extractOfficialInteractiveResult(sourceText) {
   const blocks = collectOfficialInteractiveBlocks(sourceText);
   if (blocks.length === 0) {
@@ -456,7 +469,7 @@ function runOfficialRegexPipeline(inputText, scripts = [], targetPlacements = [2
   }
 
   const extraction = targetPlacements.includes(2)
-    ? extractOfficialInteractiveResult(currentText)
+    ? extractHistoryHtml(currentText, options.historyMessage)
     : { displayContent: currentText, interactiveHtml: null, interactiveHtmlBlocks: [] };
 
   if (extraction.interactiveHtml) {

@@ -8,8 +8,13 @@ function resolvePromptOverride(cardValue, presetValue) {
   return cardText.trim() ? cardText.replace(/{{original}}/gi, presetText) : presetText;
 }
 
-function replaceNamedMacro(templateText, macroName, replacementValue) {
-  return templateText.replace(new RegExp(`{{\\s*${macroName}\\s*}}`, 'gi'), () => replacementValue);
+const namedMacroPatterns = new Map();
+
+function lastContent(messages, role) {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index].role === role) return messages[index].content || '';
+  }
+  return '';
 }
 
 function expandBasicMacros(templateText, context) {
@@ -17,14 +22,15 @@ function expandBasicMacros(templateText, context) {
     return '';
   }
 
+  if (!templateText.includes('{{') && !/<(?:user|char|bot)>/i.test(templateText)) return templateText;
+
   const card = context.card;
   const characterName = resolveCharacterName(card);
   const userName = context.userName || 'User';
   const userInput = context.userInput || '';
   const messages = context.messages || [];
   const lastMessage = messages.at(-1)?.content || '';
-  const lastUserMessage = [...messages].reverse().find(message => message.role === 'user')?.content || '';
-  const lastCharMessage = [...messages].reverse().find(message => message.role === 'model')?.content || '';
+  let lastUserMessage, lastCharMessage;
   const now = context.now || new Date();
 
   const macroValues = {
@@ -46,22 +52,29 @@ function expandBasicMacros(templateText, context) {
     post_history_instructions: context.postHistoryInstructions ?? card.post_history_instructions ?? '',
     lastmessage: lastMessage,
     last_message: lastMessage,
-    lastusermessage: lastUserMessage,
-    last_user_message: lastUserMessage,
-    lastcharmessage: lastCharMessage,
-    last_char_message: lastCharMessage,
-    time: now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    date: now.toLocaleDateString(),
-    weekday: now.toLocaleDateString(undefined, { weekday: 'long' }),
-    isodate: now.toISOString().slice(0, 10),
-    isotime: now.toISOString().slice(11, 19),
+    get lastusermessage() { return lastUserMessage ??= lastContent(messages, 'user'); },
+    get last_user_message() { return lastUserMessage ??= lastContent(messages, 'user'); },
+    get lastcharmessage() { return lastCharMessage ??= lastContent(messages, 'model'); },
+    get last_char_message() { return lastCharMessage ??= lastContent(messages, 'model'); },
+    get time() { return now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); },
+    get date() { return now.toLocaleDateString(); },
+    get weekday() { return now.toLocaleDateString(undefined, { weekday: 'long' }); },
+    get isodate() { return now.toISOString().slice(0, 10); },
+    get isotime() { return now.toISOString().slice(11, 19); },
     newline: '\n',
     noop: '',
   };
 
   let expanded = templateText;
-  for (const [macroName, macroValue] of Object.entries(macroValues)) {
-    expanded = replaceNamedMacro(expanded, macroName, macroValue);
+  // Keep the original ordered passes: one replacement may introduce a later macro.
+  for (const macroName of Object.keys(macroValues)) {
+    if (!expanded.includes('{{')) break;
+    let pattern = namedMacroPatterns.get(macroName);
+    if (!pattern) {
+      pattern = new RegExp('{{\\s*' + macroName + '\\s*}}', 'gi');
+      namedMacroPatterns.set(macroName, pattern);
+    }
+    expanded = expanded.replace(pattern, () => macroValues[macroName]);
   }
 
   return expanded
