@@ -1,7 +1,13 @@
 package com.tvhuy99.cardstudio;
 
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.view.Gravity;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.SharedPreferences;
@@ -77,16 +83,39 @@ final class AiStudioDiagnostics {
         Runnable clear = () -> {
             if (journal.getLong("time", 0) == last) journal.edit().remove("recent").apply();
         };
-        new AlertDialog.Builder(activity).setTitle("Nhật ký AI Studio lần trước")
-            .setMessage(copy)
-            .setPositiveButton("Sao chép", (dialog, which) -> {
-                ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
-                if (clipboard != null) {
-                    clipboard.setPrimaryClip(ClipData.newPlainText("AI Studio", copy));
-                    clear.run();
-                }
-            })
-            .setNegativeButton("Đóng", (dialog, which) -> clear.run()).show();
+        ViewGroup root = activity.findViewById(android.R.id.content);
+        if (root == null) return;
+        LinearLayout bar = new LinearLayout(activity);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(0xff172338);
+        int dp = Math.round(activity.getResources().getDisplayMetrics().density * 12);
+        bar.setPadding(dp, 0, dp, 0);
+        TextView title = new TextView(activity);
+        title.setText("Nhật ký AI Studio lần trước");
+        title.setTextColor(0xffffffff);
+        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button save = new Button(activity);
+        save.setText("Sao chép");
+        Button close = new Button(activity);
+        close.setText("Đóng");
+        Runnable dismiss = () -> {
+            root.removeView(bar);
+            clear.run();
+        };
+        save.setOnClickListener(v -> {
+            ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
+            if (clipboard != null) {
+                clipboard.setPrimaryClip(ClipData.newPlainText("AI Studio", copy));
+                Toast.makeText(activity, "Đã sao chép nhật ký", Toast.LENGTH_SHORT).show();
+                dismiss.run();
+            }
+        });
+        close.setOnClickListener(v -> dismiss.run());
+        bar.addView(save);
+        bar.addView(close);
+        FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        layout.topMargin = dp * 4;
+        root.addView(bar, layout);
     }
 
     AiStudioDiagnostics(EventEmitter emitter) {
