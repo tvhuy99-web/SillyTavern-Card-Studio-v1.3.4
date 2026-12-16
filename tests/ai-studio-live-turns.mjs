@@ -7,6 +7,12 @@ const panel = fs.readFileSync(new URL('../android-native/AiStudioPanel.java', im
 const completion = fs.readFileSync(new URL('../android-native/AiStudioCompletionPolicy.java', import.meta.url), 'utf8');
 const service = fs.readFileSync(new URL('../src/features/chat/conversation-service.js', import.meta.url), 'utf8');
 
+const mainActivity = fs.readFileSync(new URL('../android-native/MainActivity.java', import.meta.url), 'utf8');
+assert.match(mainActivity, /bridgeBuilder\.addWebViewListener[\s\S]*onRenderProcessGone[\s\S]*removeView\(view\)[\s\S]*post\(MainActivity.this::recoverScreen\)[\s\S]*return true;/);
+assert.match(mainActivity, /now - lastRendererRestart < 60000L/);
+assert.match(native, /responsePoller\.releaseText\(\);[^{}]*webViewController\.releaseWebView\(\);[^{}]*done\.resolve\(result\)/);
+assert.match(native, /MAIN_RENDERER_GONE/);
+assert.match(native, /STUDIO_RENDERER_GONE/);
 assert.match(native,/NEW_CHAT_NAVIGATE/);
 assert.match(native,/sessionWebView\.loadUrl\(URL\)/);
 assert.match(native,/NEW_CHAT_CONFIRMED/);

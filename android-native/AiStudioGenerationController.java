@@ -371,7 +371,11 @@ final class AiStudioGenerationController {
                 "responseChars", latest.length()));
         if (!thinkingSummary.isEmpty()) result.put("reasoning", thinkingSummary);
         responsePoller.releaseText();
-        if (!webViewController.isPageDisplayEnabled()) webViewController.releaseWebView();
+        // The visible monitor can keep the entire model page alive during
+        // host rendering. Retain the visibility preference for the next turn.
+        webViewController.releaseWebView();
+        diagnostics.checkpoint("STUDIO_VIEW_RELEASED", latest.length());
+        AiStudioDiagnostics.rememberForRecovery(latest);
         if (done != null) done.resolve(result);
         diagnostics.checkpoint("RESULT_SENT", latest.length());
     }
