@@ -65,7 +65,10 @@ final class AiStudioPageScripts {
               const control=node.matches?.('[aria-expanded]')?node:header;
               const label=String(header?.querySelector?.('mat-panel-title,.mat-expansion-panel-header-title,[data-tag-name]')?.textContent||header?.textContent||node.getAttribute?.('aria-label')||'').trim();
               const explicit=label.match(/^<([\\p{L}_][\\p{L}\\p{N}_.: -]{0,100})>$/u)?.[1]||'';
-              const name=String(node.getAttribute?.('data-tag-name')||explicit);
+              const declared=node.getAttribute?.('data-tag-name');
+              const summary=node.tagName==='DETAILS'&&!declared&&!explicit
+                ? String(node.querySelector(':scope > summary')?.textContent||'').trim() : '';
+              const name=String(declared||explicit||(summary?'details':''));
               const valid=/^[\\p{L}_][\\p{L}\\p{N}_.: -]{0,100}$/u.test(name);
               const closed=node.tagName==='DETAILS'?!node.open:control?.getAttribute?.('aria-expanded')==='false';
               let body=node.tagName==='DETAILS'?node:node.querySelector?.('[data-tag-body],.mat-expansion-panel-body,.mat-expansion-panel-content,.xml-tag-content,[data-testid="tag-content"]');
@@ -74,7 +77,7 @@ final class AiStudioPageScripts {
                 const candidate=node.ownerDocument?.getElementById(control.getAttribute('aria-controls'));
                 if(candidate&&node.contains(candidate))body=candidate;
               }
-              return {node,header,control,body,name:valid?name:'',closed};
+              return {node,header,control,body,name:valid?name:'',closed,summary};
             },
             structuredText(container, panels) {
               const byNode=new Map(panels.map(panel=>[panel.node,panel]));
@@ -94,11 +97,27 @@ final class AiStudioPageScripts {
                 if(node.matches('pre,code')){parts.push(node.textContent||'');if(node.textContent?.trim())nonempty++;continue;}
                 if(node.matches(this.answerExclusions)||node.matches('button,mat-icon,svg,summary,mat-expansion-panel-header,script,style,template,[data-tag-header]'))continue;
                 if(node.tagName==='BR'){parts.push('\\n');continue;}
+                if(node.tagName==='TABLE'&&!node.querySelector('details,table,ms-xml-tag,mat-expansion-panel,[data-tag-name]')){
+                  const rows=Array.from(node.rows||[]);
+                  if(rows.length){
+                    parts.push('\\n\\n');
+                    for(const row of rows){
+                      const cells=Array.from(row.cells,cell=>cell.textContent.trim().replaceAll('|','\\\\|').replace(/[\\r\\n]+/g,' '));
+                      parts.push('| '+cells.join(' | ')+' |\\n');
+                      if(row===rows[0])parts.push('| '+cells.map(()=>'---').join(' | ')+' |\\n');
+                    }
+                    parts.push('\\n');nonempty++;continue;
+                  }
+                }
                 const panel=byNode.get(node);
                 if(panel){
                   if(!panel.name||!panel.body)return '';
                   seen++;
                   parts.push('\\n<'+panel.name+'>\\n');
+                  if(panel.summary){
+                    const title=panel.summary.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+                    parts.push('<summary>'+title+'</summary>\\n\\n');
+                  }
                   stack.push({end:'\\n</'+panel.name+'>\\n',mark:nonempty});
                 }else if(/^(P|DIV|SECTION|ARTICLE|LI|H[1-6]|MS-CMARK-NODE|MS-TEXT-CHUNK)$/.test(node.tagName)){
                   parts.push('\\n');stack.push({end:'\\n'});

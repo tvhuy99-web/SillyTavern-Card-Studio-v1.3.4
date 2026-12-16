@@ -59,7 +59,13 @@ export async function testAiStudioFixture(check){
       check(Object.getOwnPropertyDescriptor(clipboard,'writeText')?.value===own?.value,'AI Studio restores clipboard function');
     }
     doc.querySelector('ms-chat-turn-options').replaceChildren();
-    doc.querySelector('.turn-content').innerHTML='<ms-cmark-node><details><summary>Unknown panel</summary><p>Unknown content</p></details></ms-cmark-node>';
+    for(const title of ['📋 当前状态','📋 Trạng thái hiện tại']){
+      section.innerHTML='<ms-cmark-node>Intro<details><summary>'+title+'</summary><table><tr><th>A</th><th>B</th><th>C</th><th>D</th><th>E</th></tr><tr><td>Test</td><td>Đang chạy</td><td>12% · (+2%)</td><td>Không</td><td>中文</td></tr></table></details></ms-cmark-node>';
+      api.finalState=null;
+      const panel=api.finalResponse(api.output());
+      check(panel.finalStatus==='ready'&&panel.text.includes('<summary>'+title+'</summary>')&&panel.text.includes('| A | B | C | D | E |\n| --- | --- | --- | --- | --- |\n| Test | Đang chạy | 12% · (+2%) | Không | 中文 |')&&!section.querySelector('details').open,'AI Studio preserves closed details, Unicode summary and five table columns: '+title);
+    }
+    doc.querySelector('.turn-content').innerHTML='<ms-cmark-node><details><summary></summary><p>Unknown content</p></details></ms-cmark-node>';
     api.finalState=null;
     api.finalResponse(api.output());
     api.finalState.since=Date.now()-7000;
