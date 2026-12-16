@@ -15,7 +15,8 @@ import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 
 final class AiStudioResponsePoller {
-    static final long POLL_MS = 600L;
+    static final long POLL_MS = 1000L;
+    private static final long HEAVY_POLL_MS = 1800L;
 
     interface CompletionCallback {
         void onComplete(long confirmedIdleMs, long stableMs, int consecutiveIdlePolls);
@@ -35,10 +36,13 @@ final class AiStudioResponsePoller {
     private long observedIdleSince;
     private int consecutiveIdlePolls;
     private int polls;
+    private int acknowledgedRead;
     private int responseNodes;
     private boolean everSawResponse;
     private boolean everSawBusy;
     private boolean finalizing;
+    private String lastObservedResponse = "";
+    private long nextPollDelay = POLL_MS;
 
     AiStudioResponsePoller(
         Handler handler,
@@ -57,14 +61,22 @@ final class AiStudioResponsePoller {
         latestThinkingSummary = "";
         lastStreamedThinkingSummary = "";
         polls = 0;
+        acknowledgedRead = 0;
         responseNodes = 0;
         observedIdleSince = 0L;
         consecutiveIdlePolls = 0;
         everSawResponse = false;
         everSawBusy = false;
         finalizing = false;
+        lastObservedResponse = "";
+        nextPollDelay = POLL_MS;
         lastChanged = now;
         lastCheckpoint = now;
+    }
+
+    void releaseText() {
+        baseline = latest = lastObservedResponse = lastStreamSnapshot = "";
+        latestThinkingSummary = lastStreamedThinkingSummary = "";
     }
 
     void setBaseline(String baseline) {
@@ -111,7 +123,7 @@ final class AiStudioResponsePoller {
         handler.postDelayed(
             () -> pollResponse(call, timeoutMs, requestStartSupplier, isActiveCall,
                 submitClickedSupplier, onComplete, onFail),
-            POLL_MS
+            nextPollDelay
         );
     }
 
@@ -137,7 +149,7 @@ final class AiStudioResponsePoller {
             return;
         }
         AiStudioWebViewPolicy.evaluate(sessionWebView,
-            "JSON.stringify(window.__STS_AI_TEXT_V2__?.read(" + finalizing + ")||{error:'SCRIPT_LOST'})",
+            "window.__STS_AI_TEXT_V2__?.read(" + finalizing + "," + acknowledgedRead + ")||{error:'SCRIPT_LOST'}",
             raw -> {
                 if (!isActiveCall.test(call)) return;
                 polls++;
@@ -151,6 +163,8 @@ final class AiStudioResponsePoller {
                         return;
                     }
                     responseNodes = Math.max(responseNodes, obj.optInt("responseNodes", 0));
+                    nextPollDelay = obj.optInt("readMs", 0) >= 180 || obj.optInt("outputChars", 0) >= 64_000
+                        ? HEAVY_POLL_MS : POLL_MS;
                     boolean busy = obj.optBoolean("busy", false);
                     everSawBusy |= busy;
 
@@ -168,10 +182,12 @@ final class AiStudioResponsePoller {
                         if (observedIdleSince == 0L) observedIdleSince = SystemClock.elapsedRealtime();
                         consecutiveIdlePolls++;
                     }
-                    String thought = obj.optString("thinkingSummary", "");
+                    String thought = obj.optBoolean("thinkingUnchanged", false) ? latestThinkingSummary : obj.optString("thinkingSummary", "");
                     boolean thoughtChanged = !thought.equals(latestThinkingSummary);
                     if (thoughtChanged) latestThinkingSummary = thought;
-                    String response = obj.optString("text", "");
+                    String response = obj.optBoolean("textUnchanged", false) ? lastObservedResponse : obj.optString("text", "");
+                    lastObservedResponse = response;
+                    acknowledgedRead = obj.optInt("readId", 0);
                     if (!response.isBlank() && !response.equals(baseline)) {
                         everSawResponse = true;
                         if (!response.equals(latest)) {
@@ -181,7 +197,7 @@ final class AiStudioResponsePoller {
                                 diagnostics.details("responseChars", latest.length(),
                                     "responseNodes", obj.optInt("responseNodes", 0),
                                     "busy", busy, "poll", polls));
-                            emitSnapshot(latest);
+                            if (!"ready".equals(finalStatus)) emitSnapshot(latest);
                         }
                         long stable = SystemClock.elapsedRealtime() - lastChanged;
                         long confirmedIdle = observedIdleSince == 0L ? 0L :

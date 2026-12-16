@@ -370,7 +370,10 @@ final class AiStudioGenerationController {
                 "appliedThinking", thinkingController.getConfirmedThinkingLevel(),
                 "responseChars", latest.length()));
         if (!thinkingSummary.isEmpty()) result.put("reasoning", thinkingSummary);
+        responsePoller.releaseText();
+        if (!webViewController.isPageDisplayEnabled()) webViewController.releaseWebView();
         if (done != null) done.resolve(result);
+        diagnostics.checkpoint("RESULT_SENT", latest.length());
     }
 
     void cancel(PluginCall call) {
@@ -431,6 +434,7 @@ final class AiStudioGenerationController {
             "polls", responsePoller.getPolls(), "maxResponseNodes", responsePoller.getResponseNodes(),
             "seenResponse", responsePoller.hasEverSawResponse(), "seenBusy", responsePoller.hasEverSawBusy(),
             "clicked", submitClicked, "responseChars", responsePoller.getResponseChars()));
+        responsePoller.releaseText();
         if (p != null) p.reject(message);
         if (submitDispatched && cancellationCall == null) webViewController.releaseWebView();
     }

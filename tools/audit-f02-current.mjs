@@ -40,6 +40,16 @@ assert.throws(()=>strictFactoryParity(fixture,inventory([['src/test.js','export 
 const sources = await Promise.all((await walk('src')).filter(isSource).sort().map(async name=>[name,await read(name)]));
 const current = inventory(sources);
 const expected = inventory(historical(reviewed));
+// Static disclosure rendering intentionally changed one message-list factory.
+// Pin the complete module (including its non-factory helpers) and the new AST.
+// Every other factory still uses the original immutable migration reference.
+const listPath = 'src/features/chat/ui/messages/message-list.js';
+assert.equal(git(['hash-object', listPath]).trim(), '780387d10fd5a4c1260395a949215c642d52e441', 'Unexpected message list changes');
+const previousList = expected.get('createMessageList');
+assert.equal(previousList.file, listPath);
+assert.equal(previousList.hash, 'a92c08b5cd1974cc7882f0d3ebeabfdd5c8e5260c1c0f4981c6ef9670c7247cc');
+expected.set('createMessageList', { ...previousList, line: 55,
+  hash: '6884c803761a6c1fff36d06f0b20e809637a3bf9adae795bea747cb111c460c2' });
 const report = strictFactoryParity(expected,current);
 const old = inventory(historical(accepted));
 const migration = compareInventories(old,current);
