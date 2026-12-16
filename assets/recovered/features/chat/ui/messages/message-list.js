@@ -1,3 +1,50 @@
+// Plain disclosure panels already work in ChatMessage's sanitized Markdown.
+// Keep the persisted message and the prompt history untouched, including old
+// sessions where the regex pipeline stored the same panel in two fields.
+function isStaticDisclosure(value) {
+  if (typeof value !== 'string' || !/^\s*<details(?:\s+open)?\s*>/i.test(value)) return false;
+  let depth = 0;
+  let cursor = 0;
+  let hasSummary = false;
+  for (const match of value.matchAll(/<[^<>]*>/g)) {
+    const gap = value.slice(cursor, match.index);
+    if (gap.includes('<') || (!depth && gap.trim())) return false;
+    const token = match[0];
+    if (/^<details(?:\s+open)?\s*>$/i.test(token)) {
+      depth++;
+    } else if (/^<\/details\s*>$/i.test(token)) {
+      if (--depth < 0) return false;
+    } else if (!depth || !/^<\/?(?:summary|p|div|span|b|i|em|strong|small|code|pre|ul|ol|li|table|thead|tbody|tfoot|tr|th|td|caption)\s*>$|^<(?:br|hr)\s*\/?>$/i.test(token)) {
+      return false;
+    } else if (/^<summary\s*>$/i.test(token)) {
+      hasSummary = true;
+    }
+    cursor = match.index + token.length;
+  }
+  return depth === 0 && hasSummary && !value.slice(cursor).trim();
+}
+
+const staticViews = new WeakMap();
+function messageForDisplay(message) {
+  if (message.role !== 'model' || message.arena || (!message.interactiveHtml && !message.interactiveHtmlBlocks?.length)) return message;
+  const cached = staticViews.get(message);
+  if (cached && cached.content === message.content && cached.html === message.interactiveHtml &&
+      cached.blocks === message.interactiveHtmlBlocks) return cached.view;
+  const blocks = message.interactiveHtmlBlocks?.length ? message.interactiveHtmlBlocks : [message.interactiveHtml];
+  let view = message;
+  if (blocks.every(isStaticDisclosure) && (!message.interactiveHtml || isStaticDisclosure(message.interactiveHtml))) {
+    const extra = blocks.filter(block => !message.content.includes(block.trim()));
+    view = {
+      ...message,
+      content: [message.content, ...extra].filter(Boolean).join('\n\n'),
+      interactiveHtml: undefined,
+      interactiveHtmlBlocks: undefined,
+    };
+  }
+  staticViews.set(message, {content: message.content, html: message.interactiveHtml, blocks: message.interactiveHtmlBlocks, view});
+  return view;
+}
+
 export function canFollowNewMessage(container) {
   if (!container) return false;
   const focused = container.ownerDocument?.activeElement;
@@ -124,7 +171,9 @@ export function createMessageList(react, getDependencies) {
       }
     }, [visibleCount]);
 
-    const visibleMessages = messages.slice(-visibleCount);
+    const sourceMessages = messages.slice(-visibleCount);
+    // Cards that install runtime scripts still need their original frames.
+    const visibleMessages = scripts?.length ? sourceMessages : sourceMessages.map(messageForDisplay);
     const hasOlderMessages = messages.length > visibleCount;
     const interactiveMessageIds = visibleMessages
       .filter(msg => Boolean(msg.interactiveHtml) || Boolean(msg.interactiveHtmlBlocks?.length))
@@ -244,7 +293,7 @@ export function createMessageList(react, getDependencies) {
             : (interactiveHtml ? [interactiveHtml] : []);
 
           const menuActions = [
-            { label: 'Chỉnh sửa', onClick: () => onStartEdit(message) },
+            { label: 'Chỉnh sửa', onClick: () => onStartEdit(sourceMessages[visibleIndex]) },
             { label: 'Ghi chú của Tác giả', onClick: onOpenAuthorNote },
             { label: 'Quản lý World Info', onClick: onOpenWorldInfo },
             {
