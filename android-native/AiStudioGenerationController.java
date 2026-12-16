@@ -29,6 +29,7 @@ final class AiStudioGenerationController {
     private PluginCall cancellationCall;
     private Runnable requestWatchdog;
 
+    private static final int PROMPT_CHUNK_SIZE = 20_000;
     private int freshChatAttempt = 0;
     private long requestStart;
     private boolean submitClicked;
@@ -250,15 +251,15 @@ final class AiStudioGenerationController {
             }
             diagnostics.trace("state", "JS_BOOTSTRAP", "Text-only UI reader installed",
                 diagnostics.details("promptChars", prompt.length()));
-            transferPromptChunk(call, prompt, 0);
+            transferPromptChunk(call, prompt, 0, 0);
         });
     }
 
-    private void transferPromptChunk(PluginCall call, String prompt, int offset) {
+    private void transferPromptChunk(PluginCall call, String prompt, int offset, int chunksSent) {
         WebView sessionWebView = webViewController.getWebView();
         if (pending != call || sessionWebView == null) return;
         if (offset < prompt.length()) {
-            int end = Math.min(offset + 2000, prompt.length());
+            int end = Math.min(offset + PROMPT_CHUNK_SIZE, prompt.length());
             if (end < prompt.length() && Character.isHighSurrogate(prompt.charAt(end - 1))) end--;
             final int next = end;
             String js = "JSON.stringify((function(){try{var prev=" +
@@ -279,7 +280,7 @@ final class AiStudioGenerationController {
                         fail("AI_STUDIO_INPUT_TRANSFER_FAILED");
                         return;
                     }
-                    transferPromptChunk(call, prompt, next);
+                    transferPromptChunk(call, prompt, next, chunksSent + 1);
                 } catch (Exception e) {
                     diagnostics.trace("error", "INPUT_CHUNK_JS", "Failed to transfer AI Studio prompt chunk",
                         diagnostics.details("offset", offset,
@@ -292,7 +293,7 @@ final class AiStudioGenerationController {
         }
         diagnostics.trace("state", "INPUT_TRANSFER_COMPLETE", "Prompt copied to AI Studio in verified chunks",
             diagnostics.details("promptChars", prompt.length(),
-                "chunkCount", (prompt.length() + 1999) / 2000));
+                "chunkCount", chunksSent));
         String expression = "(function(){var p=window.__STS_AI_TEXT_INPUT__||'';" +
             "delete window.__STS_AI_TEXT_INPUT__;" +
             "return window.__STS_AI_TEXT_V2__?.prepare(p)})()";
@@ -373,7 +374,6 @@ final class AiStudioGenerationController {
         responsePoller.releaseText();
         if (!webViewController.isPageDisplayEnabled()) webViewController.releaseWebView();
         if (done != null) done.resolve(result);
-        diagnostics.checkpoint("RESULT_SENT", latest.length());
     }
 
     void cancel(PluginCall call) {

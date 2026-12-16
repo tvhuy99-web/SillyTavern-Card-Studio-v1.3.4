@@ -1,6 +1,19 @@
 import { partitionTurnMemory, partitionMemoryHistory } from '../../chat/history-policy.js';
 import { extractStoryContent } from '../../../../m4/features/prompts/story-content.js';
 
+const HISTORY_SLICE_MS = 5;
+const storyByMessage = new WeakMap();
+const nowMs = () => globalThis.performance?.now?.() ?? Date.now();
+
+function historyStory(message, source) {
+  // Only reuse the deterministic step after all prompt scripts have run.
+  const cached = storyByMessage.get(message);
+  if (cached && cached.source === source) return cached.story;
+  const story = extractStoryContent(source);
+  storyByMessage.set(message, { source, story });
+  return story;
+}
+
 function yieldMacrotask() {
   return new Promise(resolve => setTimeout(resolve, 0));
 }
@@ -78,12 +91,19 @@ export async function buildHistoryContext({
     persona_description: userPersonaDescription,
   };
   const promptRegexCache = new WeakMap();
+  // Match indexOf semantics even if a caller repeats the same object.
+  const indices = new Map();
+  if (useOfficialPromptRegex) {
+    for (let index = historyMessages.length - 1; index >= 0; index--) {
+      indices.set(historyMessages[index], index);
+    }
+  }
 
   const applyPromptRegex = (message, sourceText) => {
     if (!useOfficialPromptRegex) {
       return sourceText;
     }
-    const messageIndex = historyMessages.indexOf(message);
+    const messageIndex = indices.get(message);
     const depth = messageIndex >= 0
       ? Math.max(0, historyMessages.length - 1 - messageIndex)
       : undefined;
@@ -103,6 +123,7 @@ export async function buildHistoryContext({
         depth,
         ...deps.extractRegexScripts(undefined, preset),
         macros: regexMacros,
+        historyMessage: message,
       },
     ).displayContent;
     promptRegexCache.set(message, { source: sourceText, depth, value: processed });
@@ -110,6 +131,7 @@ export async function buildHistoryContext({
   };
 
   const currentPageLines = [];
+  let sliceStart = nowMs();
   for (let messageIndex = 0; messageIndex < currentPageMessages.length; messageIndex += 1) {
     const message = currentPageMessages[messageIndex];
     const rawContent = selectMessageSourceContent(
@@ -117,7 +139,7 @@ export async function buildHistoryContext({
       useOfficialPromptRegex || Boolean(disableInteractiveMode),
     );
     const regexProcessedContent = applyPromptRegex(message, rawContent);
-    const storyContent = extractStoryContent(regexProcessedContent);
+    const storyContent = historyStory(message, regexProcessedContent);
     const expandedContent = expandMacros(storyContent);
 
     let formattedLine = null;
@@ -134,8 +156,9 @@ export async function buildHistoryContext({
     if (formattedLine) {
       currentPageLines.push(formattedLine);
     }
-    if (messageIndex > 0 && messageIndex % 4 === 0) {
+    if (messageIndex + 1 < currentPageMessages.length && nowMs() - sliceStart >= HISTORY_SLICE_MS) {
       await yieldMacrotask();
+      sliceStart = nowMs();
     }
   }
 

@@ -33,7 +33,7 @@ import java.util.function.Consumer;
 public class GeminiWebTextPlugin extends Plugin {
     private static final long GENERATION_MS = 600_000L, PAGE_MS = 45_000L, POLL_MS = 200L;
     static final long PICKER_MS = 12_000L;
-    private static final int CHUNK_SIZE = 2000;
+    private static final int CHUNK_SIZE = 20_000;
     private static final String PREFS_NAME = "gemini_web_page_preferences";
     private static final String PREFS_SHOW_PAGE = "show_gemini_web_page";
     private final GeminiWebJournal journal = new GeminiWebJournal();

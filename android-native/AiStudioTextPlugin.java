@@ -56,7 +56,13 @@ public class AiStudioTextPlugin extends Plugin {
     @Override
     public void load() {
         super.load();
-        diagnostics.initialize(getContext());
+        // Remove the retired previous-session banner's private data on upgrade.
+        if (android.os.Build.VERSION.SDK_INT >= 24) {
+            getContext().deleteSharedPreferences("ai_studio_checkpoints");
+        } else {
+            getContext().getSharedPreferences("ai_studio_checkpoints", android.content.Context.MODE_PRIVATE)
+                .edit().clear().apply();
+        }
     }
 
     private boolean isDestroyed() {
@@ -178,7 +184,6 @@ public class AiStudioTextPlugin extends Plugin {
             generationController.getPolls()
         );
         super.handleOnResume();
-        diagnostics.showRecovery(getActivity());
     }
 
     @Override

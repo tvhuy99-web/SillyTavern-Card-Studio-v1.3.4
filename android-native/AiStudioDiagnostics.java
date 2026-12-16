@@ -1,16 +1,5 @@
 package com.tvhuy99.cardstudio;
 
-import android.app.Activity;
-import android.view.Gravity;
-import android.view.ViewGroup;
-import android.widget.Button;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
-import android.widget.Toast;
-import android.content.ClipData;
-import android.content.ClipboardManager;
-import android.content.SharedPreferences;
 import android.app.ActivityManager;
 import android.app.ApplicationExitInfo;
 import android.content.Context;
@@ -33,108 +22,9 @@ final class AiStudioDiagnostics {
     private final EventEmitter emitter;
     private String requestId = "";
     private boolean previousExitReported;
-    private SharedPreferences journal;
-    private String history = "";
-    private String previous = "";
 
-    static void mainRendererLost(Context context, boolean crashed, int priority) {
-        long now = System.currentTimeMillis();
-        android.content.pm.PackageInfo pkg = Build.VERSION.SDK_INT >= 26
-            ? android.webkit.WebView.getCurrentWebViewPackage() : null;
-        String record = now + " MAIN_RENDERER_GONE crash=" + crashed + " priority=" + priority
-            + " sdk=" + Build.VERSION.SDK_INT + " webview=" + (pkg == null ? "unknown" : pkg.versionName);
-        context.getSharedPreferences("ai_studio_checkpoints", Context.MODE_PRIVATE)
-            .edit().putString("mainLoss", record).putLong("mainTime", now).apply();
-    }
-
-    void initialize(Context context) {
-        if (journal != null || context == null) return;
-        journal = context.getSharedPreferences("ai_studio_checkpoints", Context.MODE_PRIVATE);
-        previous = journal.getString("recent", "");
-        String loss = journal.getString("mainLoss", "");
-        if (!loss.isEmpty()) {
-            if (Math.abs(journal.getLong("mainTime", 0) - journal.getLong("time", 0)) > 120000) previous = "";
-            previous += loss + "\n";
-        }
-    }
-
-    // Store only fixed stage names, counts and timestamps. Never persist event payloads.
-    void checkpoint(String stage, int chars) {
-        if (journal == null) return;
-        if ("GENERATION_SETTINGS".equals(stage)) {
-            history = "";
-        }
-        long now = System.currentTimeMillis();
-        Runtime vm = Runtime.getRuntime();
-        long used = (vm.totalMemory() - vm.freeMemory()) / 1048576L;
-        history += now + " " + stage + " chars=" + chars + " heapMiB=" + used + "\n";
-        if (history.length() > 1100) history = history.substring(history.indexOf('\n') + 1);
-        journal.edit().putString("recent", history).putLong("time", now).apply();
-        if ("RESULT_SENT".equals(stage)) {
-            // Keep a short window for a crash in the receiving WebView.
-            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-                if (journal.getLong("time", 0) == now && journal.getString("recent", "").contains("RESULT_SENT")) journal.edit().remove("recent").apply();
-            }, 30000L);
-        }
-    }
-
-    void showRecovery(Activity activity) {
-        if (previous.isEmpty() || activity == null || activity.isFinishing() || activity.isDestroyed()) return;
-        String report = previous;
-        previous = "";
-        long last = journal.getLong("time", 0);
-        long mainTime = journal.getLong("mainTime", 0);
-        if (report.contains("REQUEST_FAILED") && !report.contains("RENDERER_GONE")) return;
-        if (Build.VERSION.SDK_INT >= 30) {
-            try {
-                ActivityManager manager = activity.getSystemService(ActivityManager.class);
-                for (ApplicationExitInfo info : manager.getHistoricalProcessExitReasons(null, 0, 5)) {
-                    if (!activity.getPackageName().equals(info.getProcessName()) || info.getTimestamp() < Math.max(last, mainTime)) continue;
-                    if (report.contains("RESULT_SENT") && info.getTimestamp() - last > 120000) return;
-                    report += "Android exit=" + info.getReason() + " status=" + info.getStatus()
-                        + " time=" + info.getTimestamp() + " rssKb=" + info.getRss();
-                    break;
-                }
-            } catch (RuntimeException ignored) {}
-        }
-        final String copy = report;
-        Runnable clear = () -> {
-            if (journal.getLong("mainTime", 0) == mainTime) journal.edit().remove("mainLoss").remove("mainTime").apply();
-            if (journal.getLong("time", 0) == last) journal.edit().remove("recent").apply();
-        };
-        ViewGroup root = activity.findViewById(android.R.id.content);
-        if (root == null) return;
-        LinearLayout bar = new LinearLayout(activity);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setBackgroundColor(0xff172338);
-        int dp = Math.round(activity.getResources().getDisplayMetrics().density * 12);
-        bar.setPadding(dp, 0, dp, 0);
-        TextView title = new TextView(activity);
-        title.setText("Nhật ký AI Studio lần trước");
-        title.setTextColor(0xffffffff);
-        bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
-        Button save = new Button(activity);
-        save.setText("Sao chép");
-        Button close = new Button(activity);
-        close.setText("Đóng");
-        Runnable dismiss = () -> {
-            root.removeView(bar);
-            clear.run();
-        };
-        save.setOnClickListener(v -> {
-            ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
-            if (clipboard != null) {
-                clipboard.setPrimaryClip(ClipData.newPlainText("AI Studio", copy));
-                Toast.makeText(activity, "Đã sao chép nhật ký", Toast.LENGTH_SHORT).show();
-                dismiss.run();
-            }
-        });
-        close.setOnClickListener(v -> dismiss.run());
-        bar.addView(save);
-        bar.addView(close);
-        FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
-        layout.topMargin = dp * 4;
-        root.addView(bar, layout);
+    static void mainRendererLost(boolean crashed, int priority) {
+        Log.e(LOG_TAG, "MAIN_RENDERER_GONE crash=" + crashed + " priority=" + priority);
     }
 
     AiStudioDiagnostics(EventEmitter emitter) {
@@ -165,19 +55,6 @@ final class AiStudioDiagnostics {
     }
 
     void trace(String level, String stage, String message, JSObject details) {
-        switch (stage) {
-            case "RESPONSE_CONTENT_VERIFIED":
-                String source = details == null ? "" : details.optString("finalSource", "");
-                checkpoint(stage + ("copy-markdown".equals(source) ? " markdown" :
-                    "collapsed-dom".equals(source) ? " tagged-dom" : " dom"),
-                    details == null ? -1 : details.optInt("outputChars", -1));
-                break;
-            case "GENERATION_SETTINGS": case "SUBMIT_CLICKED": case "POLL_HEARTBEAT":
-            case "RESPONSE_FINALIZING": case "RENDERER_GONE":
-            case "RESPONSE_COMPLETE": case "GENERATION_COMPLETED": case "REQUEST_FAILED":
-                checkpoint(stage, details == null ? -1 : details.optInt("responseChars", details.optInt("outputChars", -1)));
-                break;
-        }
         JSObject event = new JSObject();
         event.put("level", level);
         event.put("stage", stage);
