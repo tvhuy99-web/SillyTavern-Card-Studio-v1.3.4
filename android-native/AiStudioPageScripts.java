@@ -68,7 +68,7 @@ final class AiStudioPageScripts {
               const name=String(node.getAttribute?.('data-tag-name')||explicit);
               const valid=/^[\\p{L}_][\\p{L}\\p{N}_.: -]{0,100}$/u.test(name);
               const closed=node.tagName==='DETAILS'?!node.open:control?.getAttribute?.('aria-expanded')==='false';
-              let body=node.querySelector?.('[data-tag-body],.mat-expansion-panel-body,.mat-expansion-panel-content,.xml-tag-content,[data-testid="tag-content"]');
+              let body=node.tagName==='DETAILS'?node:node.querySelector?.('[data-tag-body],.mat-expansion-panel-body,.mat-expansion-panel-content,.xml-tag-content,[data-testid="tag-content"]');
               if(!body&&node.tagName==='DETAILS')body=node;
               if(!body&&control?.getAttribute?.('aria-controls')) {
                 const candidate=node.ownerDocument?.getElementById(control.getAttribute('aria-controls'));
@@ -78,23 +78,35 @@ final class AiStudioPageScripts {
             },
             structuredText(container, panels) {
               const byNode=new Map(panels.map(panel=>[panel.node,panel]));
-              const visit=node=>{
-                if(node.nodeType===3)return node.nodeValue||'';
-                if(node.nodeType!==1||!this.isAnswerNode(node)&&!node.matches?.('pre,code'))return '';
-                if(node.matches?.('button,mat-icon,svg,summary,mat-expansion-panel-header,script,style,template,[data-tag-header]'))return '';
+              // One iterative pass over existing nodes, including hidden text.
+              // Do not expand widgets or rebuild a string at every ancestor.
+              const parts=[],stack=[{node:container}];
+              let seen=0,nonempty=0;
+              while(stack.length){
+                const {node,end,mark}=stack.pop();
+                if(end){
+                  if(mark!==undefined&&nonempty===mark)return '';
+                  parts.push(end);
+                  continue;
+                }
+                if(node.nodeType===3){if(node.nodeValue){parts.push(node.nodeValue);if(node.nodeValue.trim())nonempty++;}continue;}
+                if(node.nodeType!==1)continue;
+                if(node.matches('pre,code')){parts.push(node.textContent||'');if(node.textContent?.trim())nonempty++;continue;}
+                if(node.matches(this.answerExclusions)||node.matches('button,mat-icon,svg,summary,mat-expansion-panel-header,script,style,template,[data-tag-header]'))continue;
+                if(node.tagName==='BR'){parts.push('\\n');continue;}
                 const panel=byNode.get(node);
                 if(panel){
-                  if(!panel.name||!panel.body||panel.closed)return '';
-                  const body=Array.from(panel.body.childNodes||[],visit).join('').trim();
-                  if(!body)return '';
-                  return '\\n<'+panel.name+'>\\n'+body+'\\n</'+panel.name+'>\\n';
+                  if(!panel.name||!panel.body)return '';
+                  seen++;
+                  parts.push('\\n<'+panel.name+'>\\n');
+                  stack.push({end:'\\n</'+panel.name+'>\\n',mark:nonempty});
+                }else if(/^(P|DIV|SECTION|ARTICLE|LI|H[1-6]|MS-CMARK-NODE|MS-TEXT-CHUNK)$/.test(node.tagName)){
+                  parts.push('\\n');stack.push({end:'\\n'});
                 }
-                if(node.tagName==='BR')return '\\n';
-                if(node.matches?.('pre,code'))return String(node.textContent||'');
-                const value=Array.from(node.childNodes||[],visit).join('');
-                return /^(P|DIV|SECTION|ARTICLE|LI|H[1-6]|MS-CMARK-NODE|MS-TEXT-CHUNK)$/.test(node.tagName)?'\\n'+value+'\\n':value;
-              };
-              return Array.from(container.childNodes||[],visit).join('').trim();
+                const parent=panel?panel.body:node;
+                for(let child=parent.lastChild;child;child=child.previousSibling)stack.push({node:child});
+              }
+              return seen===panels.length?parts.join('').trim():'';
             },
             markdownMenuItem(node) {
               const label=[node.getAttribute?.('aria-label'),node.getAttribute?.('title'),node.innerText||node.textContent].filter(Boolean).join(' ').toLowerCase();
@@ -138,7 +150,7 @@ final class AiStudioPageScripts {
               const turn=container?.closest?.('ms-chat-turn')||container;
               if(!turn?.ownerDocument)return {finalStatus:'ready',finalSource:'dom',text:output.text};
               const doc=turn.ownerDocument, now=Date.now();
-              if(this.finalState?.turn!==turn)this.finalState={turn,stage:'start',since:now,opened:new WeakSet(),openedCount:0,reason:'not-attempted'};
+              if(this.finalState?.turn!==turn)this.finalState={turn,stage:'start',since:now,openedCount:0,reason:'not-attempted'};
               const state=this.finalState;
               const ready=(text,source)=>({finalStatus:'ready',finalSource:source,text,copyReason:state.reason,openedBlocks:state.openedCount});
               const waiting=()=>({finalStatus:'pending',finalSource:'dom',copyReason:state.reason,openedBlocks:state.openedCount});
@@ -173,24 +185,13 @@ final class AiStudioPageScripts {
               if(state.stage==='raw')return ready(state.raw,'copy-markdown');
               const panels=this.panels(container).map(node=>this.panelInfo(node));
               if(!panels.length)return ready(output.text,'dom');
-              // Limit simultaneous layout/animation work. Only extend the grace
-              // period for actual progress, with a hard deadline for remounts.
-              state.expansionStart??=now;
-              let opened=0;
-              for(const panel of panels){
-                if(opened===4||now-state.expansionStart>=60000)break;
-                if(!panel.closed||!panel.name||state.opened.has(panel.node))continue;
-                state.opened.add(panel.node);state.openedCount++;opened++;state.since=now;
-                if(panel.node.tagName==='DETAILS')panel.node.open=true;
-                else panel.control?.click?.();
-              }
-              const unresolved=panels.filter(panel=>!panel.name||panel.closed||!panel.body||!String(panel.body.textContent||'').trim()).length;
-              if(!unresolved){
-                const scope=container.querySelector?.('.turn-content')||container;
-                const text=this.structuredText(scope,panels);
-                if(text)return ready(text,'expanded-dom');
-              }
-              if(now-state.since<6500&&now-state.expansionStart<66500)return waiting();
+              const scope=container.querySelector?.('.turn-content')||container;
+              const text=this.structuredText(scope,panels);
+              if(text)return ready(text,'collapsed-dom');
+              // A lazy widget may not have populated its body yet. Never click
+              // or change the live page while verifying a response.
+              const unresolved=panels.length;
+              if(now-state.since<6500)return waiting();
               return {finalStatus:'failed',finalSource:'dom',copyReason:state.reason,openedBlocks:state.openedCount,unresolvedBlocks:Math.max(1,unresolved)};
             },
             // The normal document is the fast path. Discover open shadow/iframe
@@ -351,7 +352,9 @@ final class AiStudioPageScripts {
               const started=Date.now(),output=this.output(false),snap=this.snapshot(output,true);
               if(snap.busy)this.finalState=null;
               const final=finalize&&!snap.busy?this.finalResponse(output):{};
-              const text=final.text??output.text,thought=output.thinkingSummary||"";
+              const pending=final.finalStatus==='pending';
+              const text=pending?(this.lastReadText??output.text):(final.text??output.text);
+              const thought=pending?(this.lastReadThinking??""):(output.thinkingSummary||"");
               const synced=ack===(this.readId||0);
               const textUnchanged=synced&&text===this.lastReadText;
               const thinkingUnchanged=synced&&thought===this.lastReadThinking;

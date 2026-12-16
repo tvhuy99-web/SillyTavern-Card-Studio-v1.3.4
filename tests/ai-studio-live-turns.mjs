@@ -9,8 +9,9 @@ const service = fs.readFileSync(new URL('../src/features/chat/conversation-servi
 
 const mainActivity = fs.readFileSync(new URL('../android-native/MainActivity.java', import.meta.url), 'utf8');
 assert.match(mainActivity, /bridgeBuilder\.addWebViewListener[\s\S]*onRenderProcessGone[\s\S]*removeView\(view\)[\s\S]*post\(MainActivity.this::recoverScreen\)[\s\S]*return true;/);
-assert.match(mainActivity, /now - lastRendererRestart < 60000L/);
-assert.match(native, /responsePoller\.releaseText\(\);[^{}]*webViewController\.releaseWebView\(\);[^{}]*done\.resolve\(result\)/);
+assert.match(mainActivity, /now - lastRendererRestart < 5000L/);
+assert.match(native, /if \(!webViewController\.isPageDisplayEnabled\(\)\) webViewController\.releaseWebView\(\);/);
+assert.doesNotMatch(mainActivity, /new Button\(/);
 assert.match(native, /MAIN_RENDERER_GONE/);
 assert.match(native, /STUDIO_RENDERER_GONE/);
 assert.match(native,/NEW_CHAT_NAVIGATE/);

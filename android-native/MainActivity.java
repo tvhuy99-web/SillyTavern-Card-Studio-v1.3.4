@@ -5,7 +5,6 @@ import android.os.SystemClock;
 import android.view.ViewGroup;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebView;
-import android.widget.Button;
 import com.getcapacitor.WebViewListener;
 import androidx.activity.OnBackPressedCallback;
 import com.getcapacitor.BridgeActivity;
@@ -17,16 +16,10 @@ public class MainActivity extends BridgeActivity {
     private void recoverScreen() {
         if (isDestroyed() || isFinishing()) return;
         long now = SystemClock.elapsedRealtime();
-        if (lastRendererRestart != 0 && now - lastRendererRestart < 60000L) {
+        if (lastRendererRestart != 0 && now - lastRendererRestart < 5000L) {
             // Avoid a restart loop if rendering the saved chat fails again.
-            Button retry = new Button(this);
-            retry.setText("Màn hình đã dừng. Chạm để mở lại Card Studio");
-            retry.setOnClickListener(v -> {
-                retry.setEnabled(false);
-                lastRendererRestart = SystemClock.elapsedRealtime();
-                recreate();
-            });
-            setContentView(retry);
+            getWindow().getDecorView().postDelayed(this::recoverScreen,
+                5000L - (now - lastRendererRestart));
             return;
         }
         lastRendererRestart = now;

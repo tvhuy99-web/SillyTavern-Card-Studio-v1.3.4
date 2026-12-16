@@ -28,9 +28,8 @@ export async function testAiStudioFixture(check){
     const first=api.output();
     check(first.collapsedBlocks===2,'AI Studio detects nested collapsed answer blocks');
     check(!first.text.includes('HP: 45'),'AI Studio initial rendered text omits collapsed data');
-    const pending=api.finalResponse(first);
-    check(pending.finalStatus==='pending','AI Studio does not complete while expanding collapsed data');
-    const expanded=api.finalResponse(api.output());
+    const expanded=api.finalResponse(first);
+    check(expanded.finalSource==='collapsed-dom'&&!doc.querySelector('details[open]'),'AI Studio reads nested bodies without opening any widgets');
     check(expanded.finalStatus==='ready'&&expanded.text.includes('<status>')&&expanded.text.includes('HP: 45')&&expanded.text.includes('<inner>')&&expanded.text.includes('</inner>')&&expanded.text.includes('</status>'),'AI Studio recovers nested tagged answer data');
     check(!doc.getElementById('outside').open,'AI Studio never expands outside current answer');
     const section=doc.querySelector('.turn-content');
@@ -41,10 +40,12 @@ export async function testAiStudioFixture(check){
     check(api.read(true,sample.readId).text.includes('Long answer'),'AI Studio retries a lost WebView result');
     section.innerHTML='<ms-cmark-node>Intro'+Array.from({length:13},(_,i)=>'<details data-tag-name="tag"><summary>tag</summary>Item '+i+'</details>').join('')+'</ms-cmark-node>';
     api.finalState=null;
-    let batch=api.finalResponse(api.output());
-    check(batch.finalStatus==='pending'&&section.querySelectorAll('details[open]').length===4,'AI Studio caps concurrent expansion');
-    for(let i=0;i<4;i++)batch=api.finalResponse(api.output());
-    check(batch.finalStatus==='ready'&&batch.text.includes('Item 12')&&batch.text.match(/<tag>/g).length===13,'AI Studio retains all batches');
+    const mutations=new win.MutationObserver(()=>{});
+    mutations.observe(section,{attributes:true,childList:true,subtree:true});
+    const batch=api.finalResponse(api.output());
+    check(batch.finalStatus==='ready'&&batch.text.includes('Item 12')&&batch.text.match(/<tag>/g).length===13,'AI Studio keeps all tag bodies in one pass');
+    check(mutations.takeRecords().length===0&&!section.querySelector('details[open]'),'AI Studio extraction leaves the page unchanged');
+    mutations.disconnect();
     const original='Story.\n<status>\nHP: 45\n</status>';
     const clipboard=win.navigator.clipboard;
     if(clipboard){

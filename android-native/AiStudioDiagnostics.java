@@ -37,21 +37,7 @@ final class AiStudioDiagnostics {
     private String history = "";
     private String previous = "";
 
-    // One short-lived reference in the app process, never written to the journal.
-    private static String recentAnswer;
-    private static long answerVersion;
-    private static boolean lostScreen;
-
-    static void rememberForRecovery(String answer) {
-        recentAnswer = answer != null && answer.length() <= 100000 ? answer : null;
-        long version = ++answerVersion;
-        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
-            if (version == answerVersion) recentAnswer = null;
-        }, 60000L);
-    }
-
     static void mainRendererLost(Context context, boolean crashed, int priority) {
-        lostScreen = true;
         long now = System.currentTimeMillis();
         android.content.pm.PackageInfo pkg = Build.VERSION.SDK_INT >= 26
             ? android.webkit.WebView.getCurrentWebViewPackage() : null;
@@ -77,7 +63,6 @@ final class AiStudioDiagnostics {
         if (journal == null) return;
         if ("GENERATION_SETTINGS".equals(stage)) {
             history = "";
-            recentAnswer = null;
         }
         long now = System.currentTimeMillis();
         Runtime vm = Runtime.getRuntime();
@@ -99,8 +84,6 @@ final class AiStudioDiagnostics {
         previous = "";
         long last = journal.getLong("time", 0);
         long mainTime = journal.getLong("mainTime", 0);
-        boolean offerAnswer = lostScreen && recentAnswer != null;
-        lostScreen = false;
         if (report.contains("REQUEST_FAILED") && !report.contains("RENDERER_GONE")) return;
         if (Build.VERSION.SDK_INT >= 30) {
             try {
@@ -127,7 +110,7 @@ final class AiStudioDiagnostics {
         int dp = Math.round(activity.getResources().getDisplayMetrics().density * 12);
         bar.setPadding(dp, 0, dp, 0);
         TextView title = new TextView(activity);
-        title.setText(report.contains("MAIN_RENDERER_GONE") ? "Nhật ký màn hình" : "Nhật ký AI Studio lần trước");
+        title.setText("Nhật ký AI Studio lần trước");
         title.setTextColor(0xffffffff);
         bar.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
         Button save = new Button(activity);
@@ -147,30 +130,6 @@ final class AiStudioDiagnostics {
             }
         });
         close.setOnClickListener(v -> dismiss.run());
-        if (offerAnswer) {
-            Button answer = new Button(activity);
-            answer.setText("Chép trả lời");
-            long version = answerVersion;
-            answer.setOnClickListener(v -> {
-                ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
-                if (clipboard != null && version == answerVersion && recentAnswer != null) {
-                    ClipData clip = ClipData.newPlainText("AI Studio", recentAnswer);
-                    if (Build.VERSION.SDK_INT >= 33) {
-                        android.os.PersistableBundle extras = new android.os.PersistableBundle();
-                        extras.putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true);
-                        clip.getDescription().setExtras(extras);
-                    }
-                    clipboard.setPrimaryClip(clip);
-                    Toast.makeText(activity, "Đã sao chép câu trả lời", Toast.LENGTH_SHORT).show();
-                } else {
-                    Toast.makeText(activity, "Bản tạm đã hết hạn", Toast.LENGTH_SHORT).show();
-                }
-                bar.removeView(answer);
-            });
-            save.setText("Chép log");
-            bar.removeView(title);
-            bar.addView(answer);
-        }
         bar.addView(save);
         bar.addView(close);
         FrameLayout.LayoutParams layout = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
@@ -207,8 +166,14 @@ final class AiStudioDiagnostics {
 
     void trace(String level, String stage, String message, JSObject details) {
         switch (stage) {
+            case "RESPONSE_CONTENT_VERIFIED":
+                String source = details == null ? "" : details.optString("finalSource", "");
+                checkpoint(stage + ("copy-markdown".equals(source) ? " markdown" :
+                    "collapsed-dom".equals(source) ? " tagged-dom" : " dom"),
+                    details == null ? -1 : details.optInt("outputChars", -1));
+                break;
             case "GENERATION_SETTINGS": case "SUBMIT_CLICKED": case "POLL_HEARTBEAT":
-            case "RESPONSE_FINALIZING": case "RESPONSE_CONTENT_VERIFIED": case "RENDERER_GONE":
+            case "RESPONSE_FINALIZING": case "RENDERER_GONE":
             case "RESPONSE_COMPLETE": case "GENERATION_COMPLETED": case "REQUEST_FAILED":
                 checkpoint(stage, details == null ? -1 : details.optInt("responseChars", details.optInt("outputChars", -1)));
                 break;
