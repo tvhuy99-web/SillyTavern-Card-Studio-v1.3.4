@@ -40,6 +40,25 @@ const full = await build({historyMessages:long});
 assert.equal(full.currentPageLines.length,1000);
 assert.equal(full.currentPageLines.at(-1),'Bình: '+'x'.repeat(300)+'999');
 
+// A cheap page needs no timer. A busy page should yield on elapsed time.
+const savedClock = Object.getOwnPropertyDescriptor(globalThis, 'performance');
+const savedTimer = globalThis.setTimeout;
+try {
+  let elapsed = 0, yields = 0;
+  Object.defineProperty(globalThis, 'performance', {configurable:true, value:{now:()=>elapsed}});
+  globalThis.setTimeout = callback => { yields++; queueMicrotask(callback); };
+  const historyMessages = long.slice(0,10);
+  const fast = await build({historyMessages});
+  assert.equal(yields,0);
+  const busy = await build({historyMessages,expandMacros:text=>{elapsed+=3;return expandMacros(text);}});
+  assert.deepEqual(busy,fast);
+  assert.equal(yields,4);
+} finally {
+  globalThis.setTimeout = savedTimer;
+  if (savedClock) Object.defineProperty(globalThis,'performance',savedClock);
+  else delete globalThis.performance;
+}
+
 for (const name of ['AiStudioGenerationController','GeminiWebTextPlugin']) {
   const java = readFileSync(new URL('../android-native/'+name+'.java',import.meta.url),'utf8');
   const limit = Number(java.match(/int (?:PROMPT_)?CHUNK_SIZE = ([\d_]+);/)[1].replaceAll('_',''));

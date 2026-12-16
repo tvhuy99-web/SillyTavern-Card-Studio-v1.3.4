@@ -94,7 +94,9 @@ export async function buildHistoryContext({
   // Match indexOf semantics even if a caller repeats the same object.
   const indices = new Map();
   if (useOfficialPromptRegex) {
-    for (let i = historyMessages.length - 1; i >= 0; i--) indices.set(historyMessages[i], i);
+    for (let index = historyMessages.length - 1; index >= 0; index--) {
+      indices.set(historyMessages[index], index);
+    }
   }
 
   const applyPromptRegex = (message, sourceText) => {

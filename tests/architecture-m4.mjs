@@ -110,7 +110,8 @@ assert.ok(
   'current_page_history preprocessing must iterate currentPageMessages cleanly',
 );
 assert.ok(
-  production.includes('const storyContent = extractStoryContent(regexProcessedContent);') && production.includes('const expandedContent = expandMacros(storyContent);'),
+  production.includes('const story = extractStoryContent(source);') &&
+  production.includes('const storyContent = historyStory(message, regexProcessedContent);') && production.includes('const expandedContent = expandMacros(storyContent);'),
   'current_page_history preprocessing must keep story-only sanitization while yielding cooperatively',
 );
 assert.ok(
@@ -118,7 +119,9 @@ assert.ok(
   'prompt regex results must be cached within a prompt build',
 );
 assert.ok(
-  production.includes('messageIndex > 0 && messageIndex % 4 === 0'),
+  production.includes('nowMs() - sliceStart >= HISTORY_SLICE_MS') &&
+  production.includes('await yieldMacrotask();') &&
+  production.includes('sliceStart = nowMs();'),
   'prompt preprocessing must periodically yield to the browser',
 );
 assert.ok(
