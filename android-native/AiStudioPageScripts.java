@@ -173,9 +173,14 @@ final class AiStudioPageScripts {
               if(state.stage==='raw')return ready(state.raw,'copy-markdown');
               const panels=this.panels(container).map(node=>this.panelInfo(node));
               if(!panels.length)return ready(output.text,'dom');
+              // Limit simultaneous layout/animation work. Only extend the grace
+              // period for actual progress, with a hard deadline for remounts.
+              state.expansionStart??=now;
+              let opened=0;
               for(const panel of panels){
+                if(opened===4||now-state.expansionStart>=60000)break;
                 if(!panel.closed||!panel.name||state.opened.has(panel.node))continue;
-                state.opened.add(panel.node);state.openedCount++;
+                state.opened.add(panel.node);state.openedCount++;opened++;state.since=now;
                 if(panel.node.tagName==='DETAILS')panel.node.open=true;
                 else panel.control?.click?.();
               }
@@ -185,7 +190,7 @@ final class AiStudioPageScripts {
                 const text=this.structuredText(scope,panels);
                 if(text)return ready(text,'expanded-dom');
               }
-              if(now-state.since<6500)return waiting();
+              if(now-state.since<6500&&now-state.expansionStart<66500)return waiting();
               return {finalStatus:'failed',finalSource:'dom',copyReason:state.reason,openedBlocks:state.openedCount,unresolvedBlocks:Math.max(1,unresolved)};
             },
             // The normal document is the fast path. Discover open shadow/iframe
@@ -342,16 +347,18 @@ final class AiStudioPageScripts {
                 return {ok:true,score:scored[0].score,candidates:scored.length,snapshot:this.snapshot()};
               }catch(e){return {ok:false,error:"SEND_CLICK_FAILED",snapshot:this.snapshot()};}
             },
-            read(finalize=false) {
-              const started=Date.now(),output=this.output(finalize),snap=this.snapshot(output,true);
+            read(finalize=false,ack=this.readId) {
+              const started=Date.now(),output=this.output(false),snap=this.snapshot(output,true);
               if(snap.busy)this.finalState=null;
               const final=finalize&&!snap.busy?this.finalResponse(output):{};
               const text=final.text??output.text,thought=output.thinkingSummary||"";
-              const textUnchanged=text===this.lastReadText&&final.finalStatus!=='ready';
-              const thinkingUnchanged=thought===this.lastReadThinking;
+              const synced=ack===(this.readId||0);
+              const textUnchanged=synced&&text===this.lastReadText;
+              const thinkingUnchanged=synced&&thought===this.lastReadThinking;
+              this.readId=(this.readId||0)+1;
               this.lastReadText=text;this.lastReadThinking=thought;
               const {text:verifiedText,...finalMeta}=final;
-              return {...snap,...finalMeta,textUnchanged,thinkingUnchanged,
+              return {...snap,...finalMeta,readId:this.readId,textUnchanged,thinkingUnchanged,
                 ...(textUnchanged?{}:{text}),...(thinkingUnchanged?{}:{thinkingSummary:thought}),
                 readMs:Date.now()-started};
             }

@@ -36,6 +36,7 @@ final class AiStudioResponsePoller {
     private long observedIdleSince;
     private int consecutiveIdlePolls;
     private int polls;
+    private int acknowledgedRead;
     private int responseNodes;
     private boolean everSawResponse;
     private boolean everSawBusy;
@@ -60,6 +61,7 @@ final class AiStudioResponsePoller {
         latestThinkingSummary = "";
         lastStreamedThinkingSummary = "";
         polls = 0;
+        acknowledgedRead = 0;
         responseNodes = 0;
         observedIdleSince = 0L;
         consecutiveIdlePolls = 0;
@@ -70,6 +72,11 @@ final class AiStudioResponsePoller {
         nextPollDelay = POLL_MS;
         lastChanged = now;
         lastCheckpoint = now;
+    }
+
+    void releaseText() {
+        baseline = latest = lastObservedResponse = lastStreamSnapshot = "";
+        latestThinkingSummary = lastStreamedThinkingSummary = "";
     }
 
     void setBaseline(String baseline) {
@@ -142,7 +149,7 @@ final class AiStudioResponsePoller {
             return;
         }
         AiStudioWebViewPolicy.evaluate(sessionWebView,
-            "JSON.stringify(window.__STS_AI_TEXT_V2__?.read(" + finalizing + ")||{error:'SCRIPT_LOST'})",
+            "window.__STS_AI_TEXT_V2__?.read(" + finalizing + "," + acknowledgedRead + ")||{error:'SCRIPT_LOST'}",
             raw -> {
                 if (!isActiveCall.test(call)) return;
                 polls++;
@@ -180,6 +187,7 @@ final class AiStudioResponsePoller {
                     if (thoughtChanged) latestThinkingSummary = thought;
                     String response = obj.optBoolean("textUnchanged", false) ? lastObservedResponse : obj.optString("text", "");
                     lastObservedResponse = response;
+                    acknowledgedRead = obj.optInt("readId", 0);
                     if (!response.isBlank() && !response.equals(baseline)) {
                         everSawResponse = true;
                         if (!response.equals(latest)) {

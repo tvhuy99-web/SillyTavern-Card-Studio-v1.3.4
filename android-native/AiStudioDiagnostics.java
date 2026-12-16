@@ -1,5 +1,10 @@
 package com.tvhuy99.cardstudio;
 
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.SharedPreferences;
 import android.app.ActivityManager;
 import android.app.ApplicationExitInfo;
 import android.content.Context;
@@ -22,6 +27,67 @@ final class AiStudioDiagnostics {
     private final EventEmitter emitter;
     private String requestId = "";
     private boolean previousExitReported;
+    private SharedPreferences journal;
+    private String history = "";
+    private String previous = "";
+
+    void initialize(Context context) {
+        if (journal != null || context == null) return;
+        journal = context.getSharedPreferences("ai_studio_checkpoints", Context.MODE_PRIVATE);
+        previous = journal.getString("recent", "");
+    }
+
+    // Store only fixed stage names, counts and timestamps. Never persist event payloads.
+    void checkpoint(String stage, int chars) {
+        if (journal == null) return;
+        if ("GENERATION_SETTINGS".equals(stage)) history = "";
+        long now = System.currentTimeMillis();
+        Runtime vm = Runtime.getRuntime();
+        long used = (vm.totalMemory() - vm.freeMemory()) / 1048576L;
+        history += now + " " + stage + " chars=" + chars + " heapMiB=" + used + "\n";
+        if (history.length() > 1100) history = history.substring(history.indexOf('\n') + 1);
+        journal.edit().putString("recent", history).putLong("time", now).apply();
+        if ("RESULT_SENT".equals(stage)) {
+            // Keep a short window for a crash in the receiving WebView.
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                if (journal.getLong("time", 0) == now && journal.getString("recent", "").contains("RESULT_SENT")) journal.edit().remove("recent").apply();
+            }, 30000L);
+        }
+    }
+
+    void showRecovery(Activity activity) {
+        if (previous.isEmpty() || activity == null || activity.isFinishing() || activity.isDestroyed()) return;
+        String report = previous;
+        previous = "";
+        long last = journal.getLong("time", 0);
+        if (report.contains("REQUEST_FAILED") && !report.contains("RENDERER_GONE")) return;
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                ActivityManager manager = activity.getSystemService(ActivityManager.class);
+                for (ApplicationExitInfo info : manager.getHistoricalProcessExitReasons(null, 0, 5)) {
+                    if (!activity.getPackageName().equals(info.getProcessName()) || info.getTimestamp() < last) continue;
+                    if (report.contains("RESULT_SENT") && info.getTimestamp() - last > 120000) return;
+                    report += "Android exit=" + info.getReason() + " status=" + info.getStatus()
+                        + " time=" + info.getTimestamp() + " rssKb=" + info.getRss();
+                    break;
+                }
+            } catch (RuntimeException ignored) {}
+        }
+        final String copy = report;
+        Runnable clear = () -> {
+            if (journal.getLong("time", 0) == last) journal.edit().remove("recent").apply();
+        };
+        new AlertDialog.Builder(activity).setTitle("Nhật ký AI Studio lần trước")
+            .setMessage(copy)
+            .setPositiveButton("Sao chép", (dialog, which) -> {
+                ClipboardManager clipboard = activity.getSystemService(ClipboardManager.class);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText("AI Studio", copy));
+                    clear.run();
+                }
+            })
+            .setNegativeButton("Đóng", (dialog, which) -> clear.run()).show();
+    }
 
     AiStudioDiagnostics(EventEmitter emitter) {
         this.emitter = emitter;
@@ -51,6 +117,13 @@ final class AiStudioDiagnostics {
     }
 
     void trace(String level, String stage, String message, JSObject details) {
+        switch (stage) {
+            case "GENERATION_SETTINGS": case "SUBMIT_CLICKED": case "POLL_HEARTBEAT":
+            case "RESPONSE_FINALIZING": case "RESPONSE_CONTENT_VERIFIED": case "RENDERER_GONE":
+            case "RESPONSE_COMPLETE": case "GENERATION_COMPLETED": case "REQUEST_FAILED":
+                checkpoint(stage, details == null ? -1 : details.optInt("responseChars", details.optInt("outputChars", -1)));
+                break;
+        }
         JSObject event = new JSObject();
         event.put("level", level);
         event.put("stage", stage);
@@ -130,6 +203,7 @@ final class AiStudioDiagnostics {
 
     JSONObject parse(String raw) throws Exception {
         Object first = new JSONTokener(raw == null ? "null" : raw).nextValue();
+        if (first instanceof JSONObject) return (JSONObject) first;
         return new JSONObject(first instanceof String ? (String) first : String.valueOf(first));
     }
 

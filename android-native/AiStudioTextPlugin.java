@@ -53,6 +53,12 @@ public class AiStudioTextPlugin extends Plugin {
         );
     }
 
+    @Override
+    public void load() {
+        super.load();
+        diagnostics.initialize(getContext());
+    }
+
     private boolean isDestroyed() {
         return destroyed;
     }
@@ -172,6 +178,7 @@ public class AiStudioTextPlugin extends Plugin {
             generationController.getPolls()
         );
         super.handleOnResume();
+        diagnostics.showRecovery(getActivity());
     }
 
     @Override

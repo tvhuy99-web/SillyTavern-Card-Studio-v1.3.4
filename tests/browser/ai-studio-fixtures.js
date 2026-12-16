@@ -33,6 +33,18 @@ export async function testAiStudioFixture(check){
     const expanded=api.finalResponse(api.output());
     check(expanded.finalStatus==='ready'&&expanded.text.includes('<status>')&&expanded.text.includes('HP: 45')&&expanded.text.includes('<inner>')&&expanded.text.includes('</inner>')&&expanded.text.includes('</status>'),'AI Studio recovers nested tagged answer data');
     check(!doc.getElementById('outside').open,'AI Studio never expands outside current answer');
+    const section=doc.querySelector('.turn-content');
+    section.innerHTML='<ms-cmark-node><p>Long answer</p></ms-cmark-node>';
+    const sample=api.read();
+    const verified=api.read(true,sample.readId);
+    check(verified.finalStatus==='ready'&&verified.textUnchanged&&!Object.hasOwn(verified,'text'),'AI Studio final verification reuses acknowledged text');
+    check(api.read(true,sample.readId).text.includes('Long answer'),'AI Studio retries a lost WebView result');
+    section.innerHTML='<ms-cmark-node>Intro'+Array.from({length:13},(_,i)=>'<details data-tag-name="tag"><summary>tag</summary>Item '+i+'</details>').join('')+'</ms-cmark-node>';
+    api.finalState=null;
+    let batch=api.finalResponse(api.output());
+    check(batch.finalStatus==='pending'&&section.querySelectorAll('details[open]').length===4,'AI Studio caps concurrent expansion');
+    for(let i=0;i<4;i++)batch=api.finalResponse(api.output());
+    check(batch.finalStatus==='ready'&&batch.text.includes('Item 12')&&batch.text.match(/<tag>/g).length===13,'AI Studio retains all batches');
     const original='Story.\n<status>\nHP: 45\n</status>';
     const clipboard=win.navigator.clipboard;
     if(clipboard){
