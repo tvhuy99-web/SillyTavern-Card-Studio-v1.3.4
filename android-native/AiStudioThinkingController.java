@@ -60,7 +60,7 @@ final class AiStudioThinkingController {
             onConfigured.run();
             return;
         }
-        if (!level.matches("minimal|low|medium|high")) {
+        if (level.length() > 100 || level.isBlank()) {
             onFail.accept("AI_STUDIO_THINKING_INVALID: " + level);
             return;
         }
@@ -82,7 +82,7 @@ final class AiStudioThinkingController {
             try {
                 state = diagnostics.parse(raw);
             } catch (Exception e) {
-                onFail.accept("AI_STUDIO_THINKING_OPEN_ERROR: Không phân tích được giao diện suy nghĩ.");
+                useWebDefault(call, isActiveCall, onConfigured, "control-unreadable");
                 return;
             }
             diagnostics.trace("state", "THINKING_CONTROL_SCAN", "Looking for thinking settings control",
@@ -106,9 +106,7 @@ final class AiStudioThinkingController {
                         });
                     return;
                 }
-                onFail.accept("AI_STUDIO_THINKING_UNAVAILABLE: Không tìm thấy điều khiển mức suy nghĩ của AI Studio ("
-                    + state.optString("reason", "not-found")
-                    + "). Hãy bật hiển thị trang AI Studio để kiểm tra Run settings.");
+                useWebDefault(call, isActiveCall, onConfigured, state.optString("reason", "not-found"));
                 return;
             }
             handler.postDelayed(() -> {
@@ -123,7 +121,7 @@ final class AiStudioThinkingController {
                         try {
                             selected = diagnostics.parse(out);
                         } catch (Exception e) {
-                            onFail.accept("AI_STUDIO_THINKING_SELECT_ERROR: Không đọc được danh sách mức.");
+                            useWebDefault(call, isActiveCall, onConfigured, "options-unreadable");
                             return;
                         }
                         diagnostics.trace(selected.optBoolean("ok", false) ? "state" : "error",
@@ -132,14 +130,25 @@ final class AiStudioThinkingController {
                                 "clicked", selected.optBoolean("ok", false),
                                 "choice", selected.optString("choice", "none")));
                         if (!selected.optBoolean("ok", false)) {
-                            onFail.accept("AI_STUDIO_THINKING_NOT_SUPPORTED: AI Studio không có mức '"
-                                + pendingThinkingLevel + "' trên model này.");
+                            useWebDefault(call, isActiveCall, onConfigured,
+                                "AI_STUDIO_THINKING_NOT_SUPPORTED: " + selected.optString("reason", "not-supported"));
                             return;
                         }
                         verifyThinkingControl(call, 0, isActiveCall, onConfigured, onFail);
                     });
             }, 650L);
         });
+    }
+
+    private void useWebDefault(PluginCall call, Predicate<PluginCall> isActiveCall,
+                               Runnable onConfigured, String reason) {
+        if (!isActiveCall.test(call)) return;
+        diagnostics.trace("warn", "THINKING_FALLBACK", "Using AI Studio website default; requested option was not selectable",
+            diagnostics.details("requested", pendingThinkingLevel, "reason", reason, "applied", "web-default"));
+        confirmedThinkingLevel = "web-default";
+        // Never select an approximate level; close the menu before the prompt is sent.
+        AiStudioWebViewPolicy.evaluate(webViewController.getWebView(), AiStudioPageScripts.THINKING_DISMISS_JS,
+            ignored -> { if (isActiveCall.test(call)) onConfigured.run(); });
     }
 
     private void verifyThinkingControl(

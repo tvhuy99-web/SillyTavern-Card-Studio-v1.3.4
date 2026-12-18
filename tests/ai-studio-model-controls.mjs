@@ -20,7 +20,7 @@ assert.match(catalog,/__STS_MODEL_CATALOG_V2__/);
 assert.match(native,/void (?:configureThinking|configure)\(/);
 assert.match(native,/AI_STUDIO_THINKING_NOT_SUPPORTED/);
 
-assert.match(provider,/const resolvedThinking = resolveThinkingLevel\(thinkingLevel\)/);
+assert.match(provider,/const resolvedThinking = resolveThinkingLevel\(thinkingLevel, model\)/);
 assert.match(provider,/thinkingLevel: resolvedThinking, requestId/);
 assert.match(provider,/sentThinking: resolvedThinking/);
 assert.match(gateway,/entry\.adapter\.generate\(args\)/);

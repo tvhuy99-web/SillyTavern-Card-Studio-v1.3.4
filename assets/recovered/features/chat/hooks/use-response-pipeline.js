@@ -27,7 +27,7 @@ export function useResponsePipeline(dependencies) {
     visualState,
   } = useSessionView(dependencies.sessionStore);
 
-  const processAIResponse = dependencies.react.useCallback(async (rawContent, messageId) => {
+  const processAIResponse = dependencies.react.useCallback(async (rawContent, messageId, fullRawContent = rawContent) => {
     const initialState = dependencies.sessionStore.getState();
     const initialRevision = dependencies.__stsRuntimeState.getSessionRevision();
 
@@ -97,7 +97,9 @@ export function useResponsePipeline(dependencies) {
       content: displayContent,
       interactiveHtml: interactiveHtml || undefined,
       interactiveHtmlBlocks: interactiveHtmlBlocks.length > 0 ? interactiveHtmlBlocks : undefined,
+      // Keep the complete provider response independently of memory/display extraction.
       originalRawContent: rawContent,
+      fullRawContent,
       contextState: updatedVariables,
     });
 

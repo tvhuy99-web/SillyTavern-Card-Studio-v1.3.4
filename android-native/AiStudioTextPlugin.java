@@ -141,6 +141,11 @@ public class AiStudioTextPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void listThinkingLevels(PluginCall call) {
+        onUi(call, () -> sessionController.listThinkingLevels(call, generationController.isBusy()));
+    }
+
+    @PluginMethod
     public void generate(PluginCall call) {
         final String prompt = call.getString("prompt", "");
         final String requestedThinking = call.getString("thinkingLevel", "default");

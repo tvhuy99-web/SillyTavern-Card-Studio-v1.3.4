@@ -10,7 +10,11 @@ export function createChatRpcHandlers({ readState, persistMessages, resolveIndex
   const swipeId = value => Math.max(0, Math.trunc(Number(value) || 0));
   function applyFields(target, input) {
     if (input.role) target.role = normalizeRole(input.role);
-    if (has(input, 'message')) target.content = String(input.message);
+    if (has(input, 'message')) {
+      const content=String(input.message);
+      if (target.role==='model' && content!==target.content) target.fullRawContent=content;
+      target.content=content;
+    }
     if (has(input, 'name')) target.name = String(input.name);
     if (has(input, 'is_hidden')) target.is_hidden = Boolean(input.is_hidden);
     if (isRecord(input.data)) target.contextState = clone(input.data);

@@ -468,7 +468,7 @@ function runOfficialRegexPipeline(inputText, scripts = [], targetPlacements = [2
     }
   }
 
-  const extraction = targetPlacements.includes(2)
+  const extraction = targetPlacements.includes(2) && !options.preserveInteractiveHtml
     ? extractHistoryHtml(currentText, options.historyMessage)
     : { displayContent: currentText, interactiveHtml: null, interactiveHtmlBlocks: [] };
 

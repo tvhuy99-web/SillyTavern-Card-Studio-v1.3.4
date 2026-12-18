@@ -6,13 +6,8 @@ import { buildProbeTarget, createModelTestButton } from './model-test-button.js'
 import { useConnectionSettings } from './settings-controller.js';
 import { DEFAULT_GEMINI_WEB_THINKING, GEMINI_WEB_THINKING_LEVELS, GEMINI_WEB_MODES, normalizeGeminiWebMode } from '../../../m4/providers/gemini-web/text.js';
 
-const THINKING_LEVELS = [
-  { value: 'default', label: 'Mặc định theo trang web (AI Studio)' },
-  { value: 'minimal', label: 'Tối thiểu' },
-  { value: 'low', label: 'Thấp' },
-  { value: 'medium', label: 'Trung bình' },
-  { value: 'high', label: 'Cao' },
-];
+import { aiStudioModelKey, aiStudioThinkingOptions } from '../../../m4/providers/aistudio/model-catalog.js';
+import { resolveAiStudioThinking } from '../../../m4/providers/common/provider-registry.js';
 
 const PROVIDERS = [
   { value: 'gemini', label: 'Google Gemini' },
@@ -87,7 +82,7 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
       selectProfile,
       proxyModelOptions,
       aiStudioModels,
-      aiStudioLoading,
+      aiStudioLoading, aiStudioThinking, loadAiStudioThinking,
       loadProxyModels,
       invalidateProxyCatalog,
       pingProxy,
@@ -164,6 +159,14 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
       return settings.aistudio_model || '';
     };
 
+    const studioModelKey=aiStudioModelKey(activeProvider==='aistudio'?getActiveModelValue():undefined);
+    const studioThinking=aiStudioThinking?.[studioModelKey];
+    const studioThinkingKey=isAuxTab?'aistudio_tool_thinking':'aistudio_thinking';
+    if (typeof react.useEffect==='function') react.useEffect(()=>{
+      if(activeProvider!=='aistudio'||aiStudioLoading||!loadAiStudioThinking)return;
+      const timer=setTimeout(()=>loadAiStudioThinking(studioModelKey),300);
+      return()=>clearTimeout(timer);
+    },[activeProvider,studioModelKey,aiStudioLoading]);
     const handleModelChange = nextModel => {
       if (isAuxTab) {
         if (activeProvider === 'gemini') updateSetting('aux_gemini_model', nextModel);
@@ -380,12 +383,20 @@ export function createConnectionSettingsScreen(jsxRuntime, react, getDependencie
                 activeProvider==='gemini_web'&&jsxRuntime.jsx(SearchableSelect,{label:'Chế độ trên trang Gemini Web',value:webMode,options:GEMINI_WEB_MODES,onChange:event=>{const mode=normalizeGeminiWebMode(event.target.value);if(mode!==webMode){updateSetting(webModeKey,mode);handleModelChange('auto');updateSetting(webThinkingKey,'default');}}}),
                 renderModelSelector(),
                 activeProvider==='gemini_web'&&(()=>{const detected=geminiWebThinkingLevels?.[webMode];const options=Array.isArray(detected)?(detected.length?[DEFAULT_GEMINI_WEB_THINKING,...detected]:[]):(webMode==='task'?[]:GEMINI_WEB_THINKING_LEVELS);if(!options.length)return null;const current=settings[webThinkingKey]||'default';const safeValue=options.some(option=>option.value===current)?current:'default';return jsxRuntime.jsx(SearchableSelect,{label:'Mức suy nghĩ Gemini Web',value:safeValue,options,onChange:event=>updateSetting(webThinkingKey,event.target.value)});})(),
-                activeProvider === 'aistudio' && jsxRuntime.jsx(SearchableSelect, {
-                  label: isAuxTab ? 'Mức suy nghĩ API phụ' : 'Mức suy nghĩ API chính',
-                  value: settings[isAuxTab ? 'aistudio_tool_thinking' : 'aistudio_thinking'] || 'default',
-                  options: THINKING_LEVELS,
-                  onChange: event => updateSetting(isAuxTab ? 'aistudio_tool_thinking' : 'aistudio_thinking', event.target.value),
-                }),
+                activeProvider === 'aistudio' && (() => {
+                  const options=aiStudioThinkingOptions(studioThinking?.options);
+                  const current=resolveAiStudioThinking(settings,studioModelKey,isAuxTab);
+                  const safeValue=options.some(option=>option.value===current)?current:'default';
+                  const loading=studioThinking?.status==='loading'||aiStudioLoading;
+                  return jsxRuntime.jsxs('div',{className:'space-y-2',children:[
+                    options.length?jsxRuntime.jsx(SearchableSelect,{
+                      label:isAuxTab?'Mức suy nghĩ API phụ':'Mức suy nghĩ API chính',
+                      value:safeValue, options,
+                      onChange:event=>updateSetting(studioThinkingKey,event.target.value),
+                    }):jsxRuntime.jsx('p',{className:'text-xs text-slate-400',role:'status',children:loading?'Đang đọc mức suy nghĩ theo model…':'Chưa có danh sách mức suy nghĩ khả dụng; dùng mặc định của AI Studio.'}),
+                    jsxRuntime.jsx('button',{type:'button',disabled:loading,onClick:()=>loadAiStudioThinking?.(studioModelKey,true),className:'text-xs text-sky-300 disabled:opacity-50',children:'Làm mới mức suy nghĩ'}),
+                  ]});
+                })(),
               ],
             }),
             jsxRuntime.jsxs('div', {

@@ -1,3 +1,4 @@
+import { updateAiStudioThinkingSetting } from '../../providers/common/provider-registry.js';
 import { createChoiceSelect } from '../components/dialog-focus.js';
 import { createGeminiWebCatalog, DEFAULT_GEMINI_WEB_MODEL } from '../../providers/gemini-web/text.js';
 import { createAiStudioModelCatalog } from '../../providers/aistudio/model-catalog.js';
@@ -185,7 +186,7 @@ export function createQuickConnectionDialog(getDependencies) {
       const nextSettings = { ...connectionSettings };
       if(connectionSettings.source==='gemini_web'){nextSettings.gemini_web_model=nextModelId;}
       else if (connectionSettings.source === 'aistudio') {
-        nextSettings.aistudio_model = nextModelId;
+        Object.assign(nextSettings,updateAiStudioThinkingSetting(connectionSettings,'aistudio_model',nextModelId));
       } else if (connectionSettings.source === 'gemini') {
         nextSettings.gemini_model = nextModelId;
       } else if (connectionSettings.source === 'proxy') {

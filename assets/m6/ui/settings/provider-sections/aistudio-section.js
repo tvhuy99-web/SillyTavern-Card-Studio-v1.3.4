@@ -1,7 +1,9 @@
 import { openAiStudioSession } from '../../../../m4/providers/aistudio/text.js';
+import { aiStudioThinkingOptions, aiStudioModelKey } from '../../../../m4/providers/aistudio/model-catalog.js';
+import { resolveAiStudioThinking } from '../../../../m4/providers/common/provider-registry.js';
 import { modelTestProps } from './model-test-props.js';
 
-export function renderAiStudioSection({ SearchableSelect, ModelSelect, modelTest, aiStudioLoading, aiStudioModels, aiStudioStatus, aiStudioVisible, aiStudioVisibilityBusy, changeAiStudioVisibility, loadAiStudioModels, clearAiStudioModels, defaultGeminiModels, jsxRuntime, settings, showToast, updateSetting }) { return jsxRuntime.jsxs("div", {
+export function renderAiStudioSection({ SearchableSelect, ModelSelect, modelTest, aiStudioLoading, aiStudioModels, aiStudioStatus, aiStudioThinking, loadAiStudioThinking, aiStudioVisible, aiStudioVisibilityBusy, changeAiStudioVisibility, loadAiStudioModels, clearAiStudioModels, defaultGeminiModels, jsxRuntime, settings, showToast, updateSetting }) { return jsxRuntime.jsxs("div", {
     className: "space-y-4", children: [jsxRuntime.jsxs("div", {
             className: "bg-slate-900/50 p-4 rounded-lg border border-slate-600 space-y-4", children: [jsxRuntime.jsxs("div", {
                     className: "flex flex-wrap justify-between gap-3 items-center", children: [jsxRuntime.jsx("div", {
@@ -15,7 +17,7 @@ export function renderAiStudioSection({ SearchableSelect, ModelSelect, modelTest
                         })]
                 }), jsxRuntime.jsxs("div", {
                     className: "grid grid-cols-1 gap-4", children: [jsxRuntime.jsx(ModelSelect, {
-                            provider: "aistudio", label: "Chat Model ID", value: settings.aistudio_model ?? "default", ...modelTestProps(modelTest, "aistudio", settings.aistudio_model ?? "default"), onChange: modelId => updateSetting("aistudio_model", modelId), options: Array.from(new Map([{
+                            provider: "aistudio", label: "Chat Model ID", value: settings.aistudio_model ?? "default", ...modelTestProps(modelTest, "aistudio", settings.aistudio_model ?? "default"), onChange: modelId => { updateSetting("aistudio_model", modelId); loadAiStudioThinking?.(aiStudioModelKey(modelId)); }, options: Array.from(new Map([{
                                     id: "default", name: "Mặc định theo trang web (AI Studio)"
                                 }, {
                                     id: "gemini-2.5-flash", name: "Gemini 2.5 Flash"
@@ -23,7 +25,7 @@ export function renderAiStudioSection({ SearchableSelect, ModelSelect, modelTest
                                     id: "gemini-2.5-pro", name: "Gemini 2.5 Pro"
                                 }, ...defaultGeminiModels, ...aiStudioModels].filter(model => model && model.id).map(model => [model.id, model])).values())
                         }), jsxRuntime.jsx(ModelSelect, {
-                            provider: "aistudio", label: "Tool Model ID", value: settings.aistudio_tool_model ?? "default", ...modelTestProps(modelTest, "aistudio", settings.aistudio_tool_model ?? "default"), onChange: modelId => updateSetting("aistudio_tool_model", modelId), options: Array.from(new Map([{
+                            provider: "aistudio", label: "Tool Model ID", value: settings.aistudio_tool_model ?? "default", ...modelTestProps(modelTest, "aistudio", settings.aistudio_tool_model ?? "default"), onChange: modelId => { updateSetting("aistudio_tool_model", modelId); loadAiStudioThinking?.(aiStudioModelKey(modelId)); }, options: Array.from(new Map([{
                                     id: "default", name: "Mặc định theo trang web (AI Studio)"
                                 }, {
                                     id: "gemini-2.5-flash", name: "Gemini 2.5 Flash"
@@ -31,42 +33,21 @@ export function renderAiStudioSection({ SearchableSelect, ModelSelect, modelTest
                                     id: "gemini-2.5-pro", name: "Gemini 2.5 Pro"
                                 }, ...defaultGeminiModels, ...aiStudioModels].filter(model => model && model.id).map(model => [model.id, model])).values())
                         })]
-                }), jsxRuntime.jsxs("div", {
-                    className: "grid grid-cols-1 md:grid-cols-2 gap-4", children: [jsxRuntime.jsxs("div", {
-                            className: "text-sm text-indigo-200 block", children: [jsxRuntime.jsx("span", {
-                                    "aria-hidden": "true", className: "block mb-2 font-bold", children: "Mức suy nghĩ Chat"
-                                }), jsxRuntime.jsx(SearchableSelect, {
-                                    "aria-label": "Mức suy nghĩ Chat", className: "w-full rounded bg-slate-800 border border-slate-600 p-2 text-white", value: settings.aistudio_thinking || "default", onChange: event => updateSetting("aistudio_thinking", event.target.value), children: [jsxRuntime.jsx("option", {
-                                            value: "default", children: "Mặc định theo trang web (AI Studio)"
-                                        }), jsxRuntime.jsx("option", {
-                                            value: "minimal", children: "Tối thiểu"
-                                        }), jsxRuntime.jsx("option", {
-                                            value: "low", children: "Thấp"
-                                        }), jsxRuntime.jsx("option", {
-                                            value: "medium", children: "Trung bình"
-                                        }), jsxRuntime.jsx("option", {
-                                            value: "high", children: "Cao"
-                                        })]
-                                })]
-                        }), jsxRuntime.jsxs("div", {
-                            className: "text-sm text-indigo-200 block", children: [jsxRuntime.jsx("span", {
-                                    "aria-hidden": "true", className: "block mb-2 font-bold", children: "Mức suy nghĩ Tool"
-                                }), jsxRuntime.jsx(SearchableSelect, {
-                                    "aria-label": "Mức suy nghĩ Tool", className: "w-full rounded bg-slate-800 border border-slate-600 p-2 text-white", value: settings.aistudio_tool_thinking || "default", onChange: event => updateSetting("aistudio_tool_thinking", event.target.value), children: [jsxRuntime.jsx("option", {
-                                            value: "default", children: "Mặc định theo trang web (AI Studio)"
-                                        }), jsxRuntime.jsx("option", {
-                                            value: "minimal", children: "Tối thiểu"
-                                        }), jsxRuntime.jsx("option", {
-                                            value: "low", children: "Thấp"
-                                        }), jsxRuntime.jsx("option", {
-                                            value: "medium", children: "Trung bình"
-                                        }), jsxRuntime.jsx("option", {
-                                            value: "high", children: "Cao"
-                                        })]
-                                })]
-                        })]
+                }), jsxRuntime.jsx("div", {
+                    className: "grid grid-cols-1 md:grid-cols-2 gap-4", children: [
+                      {tool:false,label:"Mức suy nghĩ Chat",key:"aistudio_thinking",model:settings.aistudio_model},
+                      {tool:true,label:"Mức suy nghĩ Tool",key:"aistudio_tool_thinking",model:settings.aistudio_tool_model||settings.aistudio_model}
+                    ].map(({tool,label,key,model})=>{
+                      const id=aiStudioModelKey(model), entry=aiStudioThinking?.[id], options=aiStudioThinkingOptions(entry?.options);
+                      const current=resolveAiStudioThinking(settings,id,tool);
+                      return jsxRuntime.jsxs("div",{className:"space-y-2",children:[
+                        options.length?jsxRuntime.jsx(SearchableSelect,{label,value:options.some(option=>option.value===current)?current:"default",options,onChange:event=>updateSetting(key,event.target.value)}):
+                          jsxRuntime.jsx("p",{role:"status",children:label+": dùng mặc định theo trang web (AI Studio)"}),
+                        jsxRuntime.jsx("button",{type:"button",disabled:entry?.status==="loading",onClick:()=>loadAiStudioThinking?.(id,true),children:"Làm mới mức suy nghĩ"})
+                      ]},key);
+                    })
                 }), jsxRuntime.jsx("p", {
-                    className: "text-xs text-amber-200", children: "Các mức suy nghĩ phụ thuộc model và giao diện Google AI Studio. Nếu không áp dụng được, ứng dụng sẽ báo lỗi thay vì lặng lẽ bỏ qua."
+                    className: "text-xs text-amber-200", children: "Chỉ hiển thị các mức AI Studio cung cấp cho model. Khi không nhận diện được, dùng mặc định của trang."
                 }), ...(aiStudioStatus ? [jsxRuntime.jsxs("div", {
                     'data-sts-aistudio-model-status': true, role: 'status', 'aria-live': 'polite',
                     className: 'p-3 rounded-lg border border-slate-500 bg-slate-900 text-sm whitespace-pre-wrap break-words',

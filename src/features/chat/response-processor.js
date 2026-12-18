@@ -12,7 +12,8 @@ export async function processAIResponse(input, deps) {
   const message = state.messages.find(item => item.id === input.messageId);
   if (!message) return;
 
-  const content = input.content ? String(input.content).trim() : '';
+  const fullRawContent = String(input.content ?? '');
+  const content = fullRawContent.trim();
   const wordCount = content.split(/\s+/).filter(word => word.length > 0).length;
   if (!content || (content.length < 100 && wordCount < 10)) {
     deps.logSystemMessage('warn', 'system', `Phản hồi ngắn (${wordCount} từ). Mythic Engine có thể không hoạt động chính xác.`);
@@ -22,7 +23,7 @@ export async function processAIResponse(input, deps) {
   const capture = message.memoryCapture && !message.memoryCapture.completed ? message.memoryCapture : captureMemorySettings(settings);
   const extracted = !input.forced && capture.mode === 'turn'
     ? extractTurnSummary(content, capture.tag) : { content, summary: "" };
-  const output = await deps.processOutput(extracted.content, input.messageId);
+  const output = await deps.processOutput(extracted.content, input.messageId, fullRawContent);
   if (output === false || !ownsResponse()) return;
   // Use the capture settings of the original generation, not a later mode.
   if (message.role === 'model' && typeof deps.setSessionData === 'function') {

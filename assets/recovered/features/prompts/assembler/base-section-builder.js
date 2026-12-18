@@ -109,6 +109,9 @@ export async function renderStructuredPromptSections({
   for (const section of baseSections) {
     let subSections;
     let sectionContent = section.content;
+    // Protect the previous response from later macro substitutions, EJS execution,
+    // Markdown-heading stripping and JavaScript replacement-string metacharacters.
+    const lastTurnToken = "__STS_LAST_TURN_" + Math.random().toString(36).slice(2) + "__";
     const appendSubSections = items => {
       if (!subSections) {
         subSections = [];
@@ -166,7 +169,7 @@ export async function renderStructuredPromptSections({
       .replace(/{{author_note}}/g, authorNote || '')
       .replace(/{{long_term_summary}}/g, longTermSummaryText)
       .replace(/{{current_page_history}}/g, currentPageHistoryText)
-      .replace(/{{last_turn}}/g, lastTurnText)
+      .replace(/{{last_turn}}/g, () => lastTurnToken)
       .replace(/{{user_input}}/g, currentUserInput)
       .replace(/{{prompt}}/g, currentUserInput)
       .replace(/{{get_message_variable::([^}]+)}}/gi, (_match, rawKey) => {
@@ -196,7 +199,7 @@ export async function renderStructuredPromptSections({
       sectionContent = expandMacros(sectionContent);
     }
 
-    sectionContent = sectionContent.trim();
+    sectionContent = sectionContent.trim().replaceAll(lastTurnToken, () => lastTurnText);
     if (sectionContent) {
       structuredPrompt.push({
         ...section,

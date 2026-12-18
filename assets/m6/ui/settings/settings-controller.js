@@ -1,3 +1,5 @@
+import { aiStudioModelKey } from '../../../m4/providers/aistudio/model-catalog.js';
+import { updateAiStudioThinkingSetting } from '../../../m4/providers/common/provider-registry.js';
 import { requireNativePromiseBridge, awaitNativeDeadline } from '../../../recovered/platform/android/native-bridge.js';
 import { awaitAbortable } from '../../../m4/core/async/cancellation.js';
 import { createGeminiWebCatalog, openGeminiWebSession, setGeminiWebVisibility, getGeminiWebVisibility, getGeminiWebDiagnostics, clearGeminiWebDiagnostics, formatGeminiWebDiagnostics, normalizeGeminiWebMode } from '../../../m4/providers/gemini-web/text.js';
@@ -49,6 +51,16 @@ export function useConnectionSettings({
   const [settings, setSettings] = useState(readSettings());
   const [aiStudioModels, setAiStudioModels] = useState(() => createAiStudioCatalog().read());
   const [aiStudioLoading, setAiStudioLoading] = useState(false);
+  const [aiStudioThinking, setAiStudioThinking] = useState(() => {
+    const catalog=createAiStudioCatalog();
+    const result={};
+    for(const model of [settings.aistudio_model||'default',settings.aistudio_tool_model||settings.aistudio_model||'default']){
+      const key=aiStudioModelKey(model), options=catalog.readThinking?.(key);
+      if(Array.isArray(options)) result[key]={options,status:'ready'};
+    }
+    return result;
+  });
+  const aiStudioThinkingRequest=useRef(0);
   const [useDefaultGeminiKey, setUseDefaultGeminiKey] = useState(true);
   const [geminiKeysText, setGeminiKeysText] = useState('');
   const [openRouterKey, setOpenRouterKey] = useState('');
@@ -107,6 +119,7 @@ export function useConnectionSettings({
       openRouterRevision.current++;
       pingController.current?.abort();
       aiStudioRequest.current = null;
+      aiStudioThinkingRequest.current++;
       window.removeEventListener?.('sts:aistudio-visibility', onVisibility);
       window.removeEventListener?.('sillytavern:system-log', onLog);
     };
@@ -196,9 +209,28 @@ export function useConnectionSettings({
       if (isCurrent()) { aiStudioRequest.current = null; setAiStudioLoading(false); }
     }
   }
+  async function loadAiStudioThinking(model, force=false) {
+    const revision=++aiStudioThinkingRequest.current;
+    const current=()=>mounted.current&&revision===aiStudioThinkingRequest.current;
+    const cached=aiStudioCatalog.current.readThinking?.(model) ?? null;
+    if (cached!==null&&!force) {
+      setAiStudioThinking(previous=>({...previous,[model]:{options:cached,status:'ready'}}));
+      return;
+    }
+    setAiStudioThinking(previous=>({...previous,[model]:{options:cached||[],status:'loading'}}));
+    try {
+      const options=await aiStudioCatalog.current.loadThinking(model,{force});
+      if (current()) setAiStudioThinking(previous=>({...previous,[model]:{options,status:'ready'}}));
+    } catch (error) {
+      if (current()) setAiStudioThinking(previous=>({...previous,[model]:{options:[],status:'unavailable'}}));
+      recordAiStudio('THINKING_CATALOG_FAILED',{model,message:String(error?.message||error).slice(0,240)},'warn');
+    }
+  }
   function clearAiStudioModels() {
     if (aiStudioRequest.current) return;
     aiStudioCatalog.current.clear();
+    aiStudioThinkingRequest.current++;
+    setAiStudioThinking({});
     setAiStudioModels([]);
     settleAiStudioStatus(null);
     showToast('Đã xóa danh sách model đã lưu.', 'info');
@@ -276,11 +308,11 @@ export function useConnectionSettings({
   function updateSetting(field, value) {
     if (field === 'proxy_protocol' || field === 'source') invalidateProxyCatalog();
     if (field === 'proxy_protocol' && value !== settings.proxy_protocol) setProxyPassword('');
-    setSettings(previous => ({ ...previous, [field]: value }));
+    setSettings(previous => updateAiStudioThinkingSetting(previous,field,value));
 
     if (/^gemini_web_(model|tool_model|thinking|tool_thinking|mode|tool_mode)$/.test(field)) saveSettings({...readSettings(),[field]:value});
     if (/^aistudio_(model|tool_model|thinking|tool_thinking)$/.test(field)) {
-      saveSettings({ ...readSettings(), [field]: value });
+      saveSettings(updateAiStudioThinkingSetting(readSettings(),field,value));
       window.__STS_AI_STUDIO_LOGS__?.record?.('SETTING_SAVED', {
         field, value, source: readSettings().source, message: 'AI Studio setting saved immediately',
       });
@@ -429,7 +461,7 @@ export function useConnectionSettings({
     proxyLoading, setProxyModels, profiles, setProfiles, profileId, setProfileId, profileFileRef,
     saveStatus, keyChecking, setKeyChecking, keyStatus, setKeyStatus, geminiModels, geminiLoading,
     refreshGeminiModels, updateSetting, loadOpenRouterModels, filteredOpenRouterModels, selectProfile,
-    createProfile, proxyModelOptions, aiStudioModels, setAiStudioModels, aiStudioLoading,
+    createProfile, proxyModelOptions, aiStudioModels, setAiStudioModels, aiStudioLoading, aiStudioThinking, loadAiStudioThinking,
     setAiStudioLoading, rememberProxySecrets, setRememberProxySecrets, loadProxyModels, applySettings,
     clearProxyCatalog: () => { catalog.clearProxyTarget(profileDraft()); invalidateProxyCatalog(); },
     invalidateProxyCatalog, pingProxy, loadAiStudioModels, clearAiStudioModels, aiStudioStatus, aiStudioVisible, aiStudioVisibilityBusy, changeAiStudioVisibility,

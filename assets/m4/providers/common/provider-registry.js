@@ -8,6 +8,42 @@ export const CONNECTION_DEFAULTS = Object.freeze({
   proxy_protocol: 'openai', proxy_profile_id: '', directFetchBypass: true,
 });
 
+// Keep Chat and Tool selections separate for each exact model. Legacy scalar
+// preferences belong only to the model selected in the existing settings.
+function aiStudioThinkingKeys(tool) {
+  return tool ? ['aistudio_tool_model','aistudio_tool_thinking','aistudio_tool_thinking_by_model']
+    : ['aistudio_model','aistudio_thinking','aistudio_thinking_by_model'];
+}
+function aiStudioKey(model) {
+  const id=String(model||'default').trim().replace(/^models\//,'');
+  return !id||id==='web_default'?'default':id;
+}
+export function resolveAiStudioThinking(settings={}, model, tool=false) {
+  const [modelKey,thinkingKey,mapKey]=aiStudioThinkingKeys(tool);
+  const current=aiStudioKey(settings[modelKey]||(tool?settings.aistudio_model:undefined));
+  const key=model===undefined?current:aiStudioKey(model);
+  const saved=settings[mapKey];
+  if (saved&&Object.hasOwn(saved,key)&&typeof saved[key]==='string') return saved[key]||'default';
+  return key===current?String(settings[thinkingKey]||'default'):'default';
+}
+export function updateAiStudioThinkingSetting(settings,field,value) {
+  const tool=field.startsWith('aistudio_tool_');
+  const [modelKey,thinkingKey,mapKey]=aiStudioThinkingKeys(tool);
+  if (field!==modelKey&&field!==thinkingKey) return {...settings,[field]:value};
+  const oldKey=aiStudioKey(settings[modelKey]||(tool?settings.aistudio_model:undefined));
+  const map={...settings[mapKey],[oldKey]:resolveAiStudioThinking(settings,oldKey,tool)};
+  if (field===thinkingKey) return {...settings,[thinkingKey]:value,[mapKey]:{...map,[oldKey]:value}};
+  const key=aiStudioKey(value);
+  const next={...settings,[modelKey]:value,[mapKey]:map,[thinkingKey]:Object.hasOwn(map,key)?map[key]:'default'};
+  if (!tool && !settings.aistudio_tool_model) {
+    // An inherited Tool model changes with Chat; migrate its separate preference too.
+    const toolMap={...settings.aistudio_tool_thinking_by_model,[oldKey]:resolveAiStudioThinking(settings,oldKey,true)};
+    next.aistudio_tool_thinking_by_model=toolMap;
+    next.aistudio_tool_thinking=Object.hasOwn(toolMap,key)?toolMap[key]:'default';
+  }
+  return next;
+}
+
 export const DEFAULT_PROVIDER_CAPABILITIES = Object.freeze({
   streaming: false,
   cancellation: false,
@@ -149,7 +185,7 @@ export function resolveGeminiWebToolRoute(settings={}) {
   if(settings.source!=='gemini_web'&&auxiliary!=='gemini_web')return null;
   switch(auxiliary){
     case 'gemini_web':return {source:auxiliary,model:settings.gemini_web_tool_model||'auto',thinkingLevel:settings.gemini_web_tool_thinking||'default',webMode:settings.gemini_web_tool_mode==='task'?'task':'chat'};
-    case 'aistudio':return {source:auxiliary,model:settings.aistudio_tool_model||settings.aistudio_model||'default',thinkingLevel:settings.aistudio_tool_thinking||'default'};
+    case 'aistudio':return {source:auxiliary,model:settings.aistudio_tool_model||settings.aistudio_model||'default',thinkingLevel:resolveAiStudioThinking(settings,settings.aistudio_tool_model||settings.aistudio_model||'default',true)};
     case 'proxy':return {source:auxiliary,model:settings.proxy_tool_model||settings.proxy_model};
     case 'openrouter':return {source:auxiliary,model:settings.aux_openrouter_model||settings.openrouter_model};
     case 'gemini':return {source:auxiliary,model:settings.aux_gemini_model||settings.gemini_model};

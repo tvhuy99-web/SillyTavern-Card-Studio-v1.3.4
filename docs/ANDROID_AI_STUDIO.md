@@ -26,6 +26,22 @@ install over one another.
 
 ## 2. Fourth provider: Google Account / AI Studio (Android only)
 
+### Model-specific thinking levels
+
+Opening the AI Studio connection settings or changing its Chat/Tool model
+reads the thinking menu from an isolated, authenticated AI Studio WebView
+for that model. Only enabled, detected option labels are offered, including
+new labels such as **Extra High**. There is no fixed level allowlist.
+The catalog is cached by exact model ID for six hours (five minutes for
+the website-default model or an unavailable menu); use **Làm mới mức suy
+nghĩ** to refresh it immediately. Chat and Tool selections are remembered
+independently per model. The actual generation page still verifies the exact
+selection: if the option is absent or the menu cannot be read, the request uses
+the website's current default; if a click cannot be verified, generation stops
+before sending the prompt. No new chat request is submitted during discovery.
+
+
+
 The existing Gemini API Key, OpenRouter, and Proxy providers are unchanged.
 
 This optional provider uses the same **embedded AI Studio WebView session**

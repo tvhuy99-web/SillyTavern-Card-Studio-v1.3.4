@@ -1,7 +1,7 @@
 import { createConnectionRepository } from '../../../m4/providers/common/connection-repository.js';
 import { createModelCatalog } from '../../../m4/providers/common/model-catalog.js';
 import { createGenerationGateway } from '../../../m4/providers/common/generation-gateway.js';
-import { resolveGeminiWebToolRoute } from '../../../m4/providers/common/provider-registry.js';
+import { resolveAiStudioThinking, resolveGeminiWebToolRoute } from '../../../m4/providers/common/provider-registry.js';
 
 export function normalizeProxyUrl(url) {
   let base = url.trim().replace(/\/$/, '');
@@ -73,7 +73,7 @@ export async function readResponseError(response, label) {
 export function createHostGenerationBindings({ connectionServices, request, addNetworkLog, createGeminiClient, buildGeminiRequest, safetySettings }) {
   const { readSettings, getProxyUrl, getProxyPassword, getProxyLegacyMode, getProxyProtocol, readOpenRouterHeaders } = connectionServices;
   const gateway = createGenerationGateway({ getConnectionSettings: connectionServices.readEffectiveSettings || readSettings, request, addNetworkLog, getOpenRouterHeaders: key => ({ ...readOpenRouterHeaders(), 'Content-Type': 'application/json', ...(key ? { Authorization: 'Bearer ' + key } : {}) }), readResponseError, normalizeProxyUrl, getProxyUrl, getProxyPassword, getProxyLegacyMode, getProxyProtocol, createGeminiClient, buildGeminiRequest, safetySettings });
-  const thinkingLevel = source => (source||readSettings().source)==='gemini_web' ? readSettings().gemini_web_thinking||'default' : readSettings().aistudio_thinking || 'default';
+  const thinkingLevel = (source,model) => (source||readSettings().source)==='gemini_web' ? readSettings().gemini_web_thinking||'default' : resolveAiStudioThinking(readSettings(),model);
   async function routedToolText(prompt,signal) {
     const settings=connectionServices.readEffectiveSettings?.()||readSettings();
     const route=resolveGeminiWebToolRoute(settings);
@@ -87,10 +87,10 @@ export function createHostGenerationBindings({ connectionServices, request, addN
     return String((await gateway.generateOnce({...route,prompt,signal,purpose:'tool',preset:{temp:.1,max_tokens:16384}})).response.text||'');
   }
   return Object.freeze({ gateway,
-    async generateOnce(prompt, preset, model, source, proxyConfig, signal) { return gateway.generateOnce({ prompt, preset, model, source, proxyConfig, signal, thinkingLevel: thinkingLevel(source) }); },
-    async *stream(prompt, preset, signal, model, source, proxyConfig) { yield* gateway.stream({ prompt, preset, signal, model, source, proxyConfig, thinkingLevel: thinkingLevel(source) }); },
+    async generateOnce(prompt, preset, model, source, proxyConfig, signal) { return gateway.generateOnce({ prompt, preset, model, source, proxyConfig, signal, thinkingLevel: thinkingLevel(source,model) }); },
+    async *stream(prompt, preset, signal, model, source, proxyConfig) { yield* gateway.stream({ prompt, preset, signal, model, source, proxyConfig, thinkingLevel: thinkingLevel(source,model) }); },
     routedToolText,
-    async aiStudioToolText(prompt, model, signal) { const routed=await routedToolText(prompt,signal);if(routed!==null)return routed;const result = await gateway.generateOnce({ prompt, model, source: 'aistudio', signal, thinkingLevel: readSettings().aistudio_tool_thinking || 'default' }); return String(result?.response?.text || ''); },
+    async aiStudioToolText(prompt, model, signal) { const routed=await routedToolText(prompt,signal);if(routed!==null)return routed;const result = await gateway.generateOnce({ prompt, model, source: 'aistudio', signal, thinkingLevel: resolveAiStudioThinking(readSettings(),model,true) }); return String(result?.response?.text || ''); },
     async proxyToolText(prompt, model, protocol, _unused, maxTokens = 16384, signal) { const routed=await routedToolText(prompt,signal);if(routed!==null)return routed;return (await gateway.generateOnce({ source: 'proxy', model, prompt, signal, preset: { temp: .1, max_tokens: maxTokens }, proxyConfig: { protocol: getProxyProtocol?.() ?? protocol } })).response.text; },
   });
 }

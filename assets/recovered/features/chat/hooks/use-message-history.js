@@ -34,6 +34,7 @@ export function useMessageHistory(dependencies, {saveSession, logSystemMessage: 
     const index = state.messages.findIndex(message => message.id === id);
     if (index < 0) return false;
     const messages = [...state.messages], message = {...messages[index],content};
+    if (message.role === "model") message.fullRawContent = content;
     if (dependencies.readCardRuntimeEngineMode() === 'official-local') {
       const result = dependencies.processRegex(content,state.card?.extensions?.regex_scripts||[],[2],{engineMode:'official-local',isMarkdown:true,isPrompt:false,isEdit:true,depth:Math.max(0,messages.length-1-index),...dependencies.extractRegexScripts(state.extensionSettings,state.preset),macros:{char:state.card?.name||'Character',bot:state.card?.name||'Character',user:state.persona?.name||'User'}});
       message.content=result.displayContent; message.originalRawContent=content; message.interactiveHtml=result.interactiveHtml||undefined; message.interactiveHtmlBlocks=result.interactiveHtmlBlocks?.length?result.interactiveHtmlBlocks:undefined;

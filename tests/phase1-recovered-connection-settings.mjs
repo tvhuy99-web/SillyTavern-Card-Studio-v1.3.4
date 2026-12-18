@@ -49,6 +49,8 @@ function harness({ source = 'gemini', useDefault = true, protocol = 'openai', se
   };
   const catalog = {
     read: () => [{ id: 'gemini-native', name: 'Native model' }],
+    readThinking: model => model==='custom-id'?[{value:'minimal',label:'Minimal'},{value:'low',label:'Low'},{value:'medium',label:'Medium'},{value:'high',label:'High'},{value:'extra high',label:'Extra High'}]:null,
+    loadThinking: async model => model==='custom-id'?[{value:'high',label:'High'},{value:'extra high',label:'Extra High'}]:[{value:'low',label:'Low'}],
     load: async () => ({ models: [{ id: 'gemini-new', name: 'New' }] }),
     clear: () => calls.push(['clear-ai']),
   };
@@ -244,17 +246,20 @@ await checking;
 const ai = harness({ source: 'aistudio' });
 const mainThinking = byLabel(ai.render(), 'Mức suy nghĩ API chính');
 assert.equal(mainThinking.props.value, 'high');
-assert.deepEqual(mainThinking.props.options.map(option => option.value), ['default', 'minimal', 'low', 'medium', 'high']);
-mainThinking.props.onChange({ target: { value: 'medium' } });
-assert.equal(ai.getSaved().aistudio_thinking, 'medium');
+assert.deepEqual(mainThinking.props.options.map(option => option.value), ['default', 'minimal', 'low', 'medium', 'high', 'extra high']);
+mainThinking.props.onChange({ target: { value: 'extra high' } });
+assert.equal(ai.getSaved().aistudio_thinking, 'extra high');
 assert.equal(ai.getSaved().aistudio_tool_thinking, 'low');
 byText(ai.render(), 'API phụ').props.onClick();
 const auxThinking = byLabel(ai.render(), 'Mức suy nghĩ API phụ');
 assert.equal(auxThinking.props.value, 'low');
 auxThinking.props.onChange({ target: { value: 'minimal' } });
 assert.equal(ai.getSaved().aistudio_tool_thinking, 'minimal');
-assert.equal(ai.getSaved().aistudio_thinking, 'medium');
+assert.equal(ai.getSaved().aistudio_thinking, 'extra high');
 byText(ai.render(), 'API chính').props.onClick();
+await byText(ai.render(),'Làm mới mức suy nghĩ').props.onClick();
+assert.deepEqual(byLabel(ai.render(),'Mức suy nghĩ API chính').props.options.map(option=>option.value),['default','high','extra high']);
+assert.equal(byLabel(ai.render(),'Mức suy nghĩ API chính').props.value,'extra high');
 const loginLabel = 'Mở Google / AI Studio để đăng nhập';
 const visibilityLabel = 'Hiển thị trang web AI Studio';
 assert.ok(byText(ai.render(), loginLabel), 'Login button is visible without opening the options menu');

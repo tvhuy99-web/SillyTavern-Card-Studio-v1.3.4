@@ -138,6 +138,20 @@ final class AiStudioSessionController {
         catalogReader.start();
     }
 
+    void listThinkingLevels(PluginCall call, boolean busy) {
+        if (busy) { call.reject("AI_STUDIO_BUSY: Đang tạo câu trả lời."); return; }
+        String model = call.getString("model", "default").trim().replaceFirst("^models/", "");
+        if ("default".equalsIgnoreCase(model) || "web_default".equalsIgnoreCase(model)) model = "";
+        if (!model.isEmpty() && !model.matches("[A-Za-z0-9._-]{1,100}")) {
+            call.reject("AI_STUDIO_INVALID_MODEL"); return;
+        }
+        cancelCatalogReader();
+        diagnostics.setRequestId("thinking-catalog-" + SystemClock.elapsedRealtime());
+        catalogReader = new AiStudioModelCatalogReader(activitySupplier.get(), handler, call,
+            diagnostics::trace, model);
+        catalogReader.start();
+    }
+
     void cancelCatalogReader() {
         if (catalogReader != null) {
             catalogReader.cancel();

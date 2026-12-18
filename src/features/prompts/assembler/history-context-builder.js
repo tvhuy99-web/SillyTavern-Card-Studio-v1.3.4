@@ -34,6 +34,25 @@ function findCurrentPageStartIndex(historyMessages, summarizedModelTurns) {
   return historyMessages.length;
 }
 
+function selectLastTurnSource(message, summaries, summaryRanges) {
+  if (message.role !== 'model') return selectMessageSourceContent(message, true);
+  if (typeof message.fullRawContent === 'string') return message.fullRawContent;
+  const source = selectMessageSourceContent(message, true);
+  // Older app versions removed the summary before storing raw content.
+  // Recover the saved direct-extraction summary when its link is still valid.
+  // Its original position/whitespace cannot be reconstructed.
+  const { mode, tag: recordedTag, completed } = message.memoryCapture || {};
+  const tag = typeof recordedTag === 'string' ? recordedTag.trim() : '';
+  const index = message.turnSummaryIndex;
+  if (completed && mode === 'turn' && typeof tag === 'string' && tag && !/[<>\/\r\n]/u.test(tag)
+      && typeof message.turnSummary === 'string' && message.turnSummary
+      && Number.isSafeInteger(index) && summaries[index] === message.turnSummary
+      && summaryRanges?.[index]?.source !== 'batch' && !source.includes('<' + tag + '>')) {
+    return source + '\n\n<' + tag + '>\n' + message.turnSummary + '\n</' + tag + '>';
+  }
+  return source;
+}
+
 function selectMessageSourceContent(message, preferOriginalRaw = false) {
   if (preferOriginalRaw && message.originalRawContent) {
     return message.originalRawContent;
@@ -91,6 +110,7 @@ export async function buildHistoryContext({
     persona_description: userPersonaDescription,
   };
   const promptRegexCache = new WeakMap();
+  const fullTurnRegexCache = new WeakMap();
   // Match indexOf semantics even if a caller repeats the same object.
   const indices = new Map();
   if (useOfficialPromptRegex) {
@@ -99,7 +119,7 @@ export async function buildHistoryContext({
     }
   }
 
-  const applyPromptRegex = (message, sourceText) => {
+  const applyPromptRegex = (message, sourceText, preserveInteractiveHtml = false) => {
     if (!useOfficialPromptRegex) {
       return sourceText;
     }
@@ -107,7 +127,8 @@ export async function buildHistoryContext({
     const depth = messageIndex >= 0
       ? Math.max(0, historyMessages.length - 1 - messageIndex)
       : undefined;
-    const cachedResult = promptRegexCache.get(message);
+    const cache = preserveInteractiveHtml ? fullTurnRegexCache : promptRegexCache;
+    const cachedResult = cache.get(message);
     if (cachedResult && cachedResult.source === sourceText && cachedResult.depth === depth) {
       return cachedResult.value;
     }
@@ -124,9 +145,10 @@ export async function buildHistoryContext({
         ...deps.extractRegexScripts(undefined, preset),
         macros: regexMacros,
         historyMessage: message,
+        preserveInteractiveHtml,
       },
     ).displayContent;
-    promptRegexCache.set(message, { source: sourceText, depth, value: processed });
+    cache.set(message, { source: sourceText, depth, value: processed });
     return processed;
   };
 
@@ -195,8 +217,11 @@ export async function buildHistoryContext({
     }
 
     historyMessages.slice(turnStartIndex, lastModelIndex + 1).forEach(message => {
-      const rawContent = selectMessageSourceContent(message, true);
-      const expandedContent = expandMacros(applyPromptRegex(message, rawContent));
+      // The archival raw response is independent of summary extraction and display.
+      // Legacy messages fall back to the best source still stored in the session.
+      const rawContent = selectLastTurnSource(message, longTermSummaries, summaryRanges);
+      const processedContent = applyPromptRegex(message, rawContent, true);
+      const expandedContent = message.role === "model" ? processedContent : expandMacros(processedContent);
       if (expandedContent.trim()) {
         const speakerName = message.role === 'user' ? userName : characterName;
         lastTurnLines.push(`${speakerName}: ${expandedContent}`);

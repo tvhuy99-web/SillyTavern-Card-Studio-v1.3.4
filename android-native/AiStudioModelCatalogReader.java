@@ -36,6 +36,11 @@ final class AiStudioModelCatalogReader {
     private final Activity activity;
     private final Handler handler;
     private final PluginCall call;
+    // null = model catalog; empty string = scan the website default model.
+    private final String thinkingModel;
+    private boolean thinkingOpened;
+    private boolean triedExpand;
+    private int thinkingAttempts;
     private final LinkedHashMap<String, JSONObject> found = new LinkedHashMap<>();
     private WebView view;
     private FrameLayout host;
@@ -172,7 +177,12 @@ final class AiStudioModelCatalogReader {
         """;
 
     AiStudioModelCatalogReader(Activity activity, Handler handler, PluginCall call, DiagnosticSink sink) {
+        this(activity, handler, call, sink, null);
+    }
+
+    AiStudioModelCatalogReader(Activity activity, Handler handler, PluginCall call, DiagnosticSink sink, String thinkingModel) {
         this.activity = activity;
+        this.thinkingModel = thinkingModel;
         this.handler = new Handler(handler.getLooper());
         this.call = call;
         this.sink = sink;
@@ -180,7 +190,7 @@ final class AiStudioModelCatalogReader {
 
     @SuppressLint("SetJavaScriptEnabled")
     void start() {
-        if(!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        if(thinkingModel == null && !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             report("error","MODEL_WEBVIEW_UNSUPPORTED","WebView lacks document-start JavaScript");
             done = true;
             call.reject("AI_STUDIO_MODEL_DISCOVERY_UNSUPPORTED: Android System WebView không hỗ trợ DOCUMENT_START_SCRIPT. Hãy cập nhật Android System WebView.");
@@ -193,7 +203,7 @@ final class AiStudioModelCatalogReader {
             if(root==null)throw new IllegalStateException("No activity root");
             view = new WebView(activity);
             AiStudioWebViewPolicy.configure(view, true);
-            WebViewCompat.addDocumentStartJavaScript(view,DOCUMENT_START,Collections.singleton(ORIGIN));
+            if (thinkingModel == null) WebViewCompat.addDocumentStartJavaScript(view,DOCUMENT_START,Collections.singleton(ORIGIN));
             int height=Math.max(800,activity.getResources().getDisplayMetrics().heightPixels);
             host=new FrameLayout(activity);
             host.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
@@ -238,7 +248,8 @@ final class AiStudioModelCatalogReader {
                         "sslCode",error.getPrimaryError());
                 }
             });
-            view.loadUrl(PAGE);
+            view.loadUrl(thinkingModel == null || thinkingModel.isEmpty()
+                ? PAGE : PAGE + "?model=" + Uri.encode(thinkingModel));
             handler.postDelayed(()->{if(!done)finish("timeout");},TIMEOUT_MS);
             handler.postDelayed(this::beginScan,3500L);
         }catch(Exception e){
@@ -252,7 +263,7 @@ final class AiStudioModelCatalogReader {
     private void beginScan() {
         if (done || scanStarted) return;
         scanStarted = true;
-        scan(0);
+        if (thinkingModel == null) scan(0); else scanThinking(0);
     }
 
     private void scan(int attempt) {
@@ -312,6 +323,65 @@ final class AiStudioModelCatalogReader {
         });
     }
 
+    private JSONObject readResult(String raw) throws Exception {
+        Object value = new JSONTokener(raw == null ? "null" : raw).nextValue();
+        return new JSONObject(value instanceof String ? (String)value : String.valueOf(value));
+    }
+
+    private void retryThinking(int attempt) {
+        handler.postDelayed(() -> scanThinking(attempt + 1), 650L);
+    }
+
+    private void scanThinking(int attempt) {
+        if (done || view == null) return;
+        if (!AiStudioOrigin.isStudioUrl(view.getUrl())) { retryThinking(attempt); return; }
+        String readiness = AiStudioPageScripts.THINKING_MODEL_READY_JS.replace("__STS_MODEL__", JSONObject.quote(thinkingModel));
+        AiStudioWebViewPolicy.evaluate(view, readiness, raw -> {
+            if (done) return;
+            try {
+                if (!readResult(raw).optBoolean("ok")) { retryThinking(attempt); return; }
+            } catch (Exception ignored) { retryThinking(attempt); return; }
+            thinkingAttempts++;
+            if (thinkingOpened) {
+                AiStudioWebViewPolicy.evaluate(view, AiStudioPageScripts.THINKING_OPTIONS_JS, optionsRaw -> {
+                    if (done) return;
+                    try {
+                        JSONArray options = readResult(optionsRaw).optJSONArray("options");
+                        if (options != null && options.length() > 0) { finishThinking(options, "detected"); return; }
+                    } catch (Exception ignored) {}
+                    // An input/budget slider, or a not-yet-rendered menu, isn't a list of levels.
+                    if (thinkingAttempts >= 8) { finishThinking(new JSONArray(), "unavailable"); return; }
+                    retryThinking(attempt);
+                });
+                return;
+            }
+            AiStudioWebViewPolicy.evaluate(view, AiStudioPageScripts.THINKING_OPEN_JS, openRaw -> {
+                if (done) return;
+                try { thinkingOpened = readResult(openRaw).optBoolean("ok"); } catch (Exception ignored) {}
+                if (!thinkingOpened && !triedExpand) {
+                    triedExpand = true;
+                    AiStudioWebViewPolicy.evaluate(view, AiStudioPageScripts.RUN_SETTINGS_EXPAND_JS,
+                        ignored -> { if (!done) retryThinking(attempt); });
+                } else if (!thinkingOpened && thinkingAttempts >= 8) {
+                    finishThinking(new JSONArray(), "unavailable");
+                } else retryThinking(attempt);
+            });
+        });
+    }
+
+    private void finishThinking(JSONArray options, String status) {
+        if (done) return;
+        done = true;
+        cleanup();
+        report("state", "THINKING_CATALOG_RESULT", "AI Studio thinking levels checked",
+            "model", thinkingModel, "status", status, "options", options.length());
+        JSObject result = new JSObject();
+        result.put("model", thinkingModel.isEmpty() ? "default" : thinkingModel);
+        result.put("status", status);
+        result.put("options", options);
+        call.resolve(result);
+    }
+
     private static boolean isTextGenerationModel(String id){
         String value=id.toLowerCase(java.util.Locale.ROOT);
         return !(value.contains("transcribe") || value.contains("embedding") ||
@@ -323,6 +393,12 @@ final class AiStudioModelCatalogReader {
 
     private void finish(String reason){
         if(done)return;
+        if (thinkingModel != null) {
+            done = true;
+            cleanup();
+            call.reject("AI_STUDIO_THINKING_DISCOVERY_FAILED: " + reason);
+            return;
+        }
         done=true;
         JSONArray models=new JSONArray();
         for(JSONObject item:found.values())models.put(item);

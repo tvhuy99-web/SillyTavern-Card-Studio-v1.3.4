@@ -1,5 +1,6 @@
 import { ANDROID_PLUGINS, requireNativePromiseBridge, awaitNativeDeadline, acquireNativeListener, releaseNativeListener } from '../../platform/android/native-bridge.js';
 import { createConnectionRepository } from '../common/connection-repository.js';
+import { resolveAiStudioThinking } from '../common/provider-registry.js';
 
 const AI_STUDIO_SOURCE = 'aistudio';
 
@@ -18,16 +19,16 @@ function makeId() {
   return 'text-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
 }
 
-function resolveThinkingLevel(explicit){
+function resolveThinkingLevel(explicit, model){
   if(typeof explicit==="string"&&explicit.trim())return explicit.trim();
-  try{const settings=createConnectionRepository().getSettings();return String(settings.aistudio_thinking||"default");}
+  try{const settings=createConnectionRepository().getSettings();return resolveAiStudioThinking(settings,model);}
   catch{return "default";}
 }
 async function run({ prompt, model, signal, requestId, thinkingLevel, mode = 'chat', requestTimeoutMs = 810000 }) {
   if (signal?.aborted) throw new DOMException('Stopped', 'AbortError');
   const cap = bridge();
   const resolvedModel = resolveAiStudioWebModelId(model);
-  const resolvedThinking = resolveThinkingLevel(thinkingLevel);
+  const resolvedThinking = resolveThinkingLevel(thinkingLevel, model);
   log('TEXT_REQUEST', {requestId, mode, promptChars: String(prompt || '').length,
     requestedModel: String(model ?? 'default'), sentModel: resolvedModel || 'web-default',
     requestedThinking: String(thinkingLevel || 'from-saved-settings'),
