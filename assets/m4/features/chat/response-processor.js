@@ -34,6 +34,9 @@ export async function processAIResponse(input, deps) {
     const patch = extracted.summary ? buildTurnSummaryPatch(nextState, input.messageId, extracted.summary) : null;
     deps.setSessionData(patch || { messages: nextMessages });
   }
+  if (message.role === 'model' && !input.forced && capture.mode === 'turn' && !extracted.summary) {
+    deps.notify?.('Không thể trích xuất lời nhắc trong lượt này', 'warning');
+  }
   deps.logResponse(content);
   if (!input.forced) deps.playSound('ai');
 

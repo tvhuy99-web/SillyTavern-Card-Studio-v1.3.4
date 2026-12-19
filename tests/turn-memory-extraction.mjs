@@ -27,24 +27,53 @@ assert.deepEqual(selectTurnMemoryHistory(state.messages, state.longTermSummaries
 const rewind = invalidateHistorySummaries(state, 2, settings, () => 0, state.messages.filter(x => x.id !== 'a'));
 assert.deepEqual(rewind.longTermSummaries, ['Old chunk']);
 assert.ok(rewind.messages.every(message => !Object.hasOwn(message, 'turnSummaryIndex')));
-const output = [], logs = [];
+const output = [], logs = [], notices = [];
+const warning = ['Không thể trích xuất lời nhắc trong lượt này', 'warning'];
 const deps = {
   getState: () => state, getSmartContextSettings: () => settings,
   getSessionRevision: () => 1, processOutput: async content => { output.push(content); return {}; },
   setSessionData: patch => Object.assign(state, patch), logSystemMessage() {},
-  logResponse: text => logs.push(text), playSound() {}, nextSequence: () => 1,
+  logResponse: text => logs.push(text), notify: (...args) => notices.push(args), playSound() {}, nextSequence: () => 1,
 };
 await processAIResponse({ content: raw, messageId: 'a3' }, deps);
 assert.equal(output[0], extracted.content);
 assert.equal(logs[0], raw);
 assert.equal(state.longTermSummaries.at(-1), extracted.summary);
+assert.deepEqual(notices, [], 'successful extraction has no warning');
 const before = state.longTermSummaries.length;
 await processAIResponse({ content: 'No tag', messageId: 'a2' }, deps);
 assert.equal(state.longTermSummaries.length, before);
+assert.deepEqual(notices, [warning]);
+for (const content of ['Story <Tóm tắt ngắn>unclosed', 'Story <Tóm tắt ngắn>  </Tóm tắt ngắn>']) {
+  await processAIResponse({ content, messageId: 'a2' }, deps);
+}
+assert.deepEqual(notices, [warning, warning, warning], 'each missing, empty or unclosed tag warns once');
 await processAIResponse({ content: raw, messageId: 'a2', forced: true }, deps);
 assert.equal(state.longTermSummaries.length, before);
 deps.getSmartContextSettings = () => ({ memory_mode: 'chunk' });
 await processAIResponse({ content: raw, messageId: 'a2' }, deps);
 assert.equal(output.at(-1), raw);
 assert.equal(state.longTermSummaries.length, before);
+await processAIResponse({ content: 'No tag in batch mode', messageId: 'a2' }, deps);
+assert.equal(notices.length, 3, 'chunk mode and deliberately forced output do not warn');
+
+// A response uses the mode captured when generation began, not a later setting.
+const setCapture = mode => {
+  state.messages = state.messages.map(message => message.id==='a2' ? {...message,memoryCapture:{mode,tag:settings.turn_summary_tag,completed:false}} : message);
+};
+setCapture('turn');
+await processAIResponse({content:'Missing after switching to chunk',messageId:'a2'},deps);
+assert.deepEqual(notices.at(-1),warning);
+assert.equal(notices.length,4);
+deps.getSmartContextSettings = () => settings;
+setCapture('chunk');
+await processAIResponse({content:'Batch response after switching to turn',messageId:'a2'},deps);
+assert.equal(notices.length,4);
+// Failed display processing and stale sessions must not show a late toast.
+deps.processOutput=async()=>false;
+await processAIResponse({content:'Missing but not accepted',messageId:'a2'},deps);
+assert.equal(notices.length,4);
+deps.processOutput=async()=>{state.sessionId='other';return {};};
+await processAIResponse({content:'Missing in previous session',messageId:'a2'},deps);
+assert.equal(notices.length,4);
 console.log('Turn memory extraction, replacement, rewind and legacy compatibility: OK');

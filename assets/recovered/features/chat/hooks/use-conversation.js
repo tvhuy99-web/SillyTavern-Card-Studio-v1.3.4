@@ -144,6 +144,7 @@ export function createConversationHook(dependencies) {
           processOutput: runOutputPipeline,
           getSmartContextSettings: dependencies.getSmartContextSettings,
           logResponse: diagnostics.logResponse,
+          notify: showToast,
           playSound,
           logSystemMessage: diagnostics.logSystemMessage,
           parseRpgActions: dependencies.parseRpgActions,
@@ -157,7 +158,7 @@ export function createConversationHook(dependencies) {
           runStandaloneMythic,
         },
       ),
-      [chatStore, lorebooks, diagnostics, runOutputPipeline, playSound, runStandaloneMythic],
+      [chatStore, lorebooks, diagnostics, runOutputPipeline, playSound, runStandaloneMythic, showToast],
     );
 
     const handleArenaSelection = dependencies.react.useCallback(async (messageId, selectedSide) => {
