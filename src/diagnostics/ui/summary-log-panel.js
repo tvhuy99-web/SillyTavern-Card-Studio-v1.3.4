@@ -1,4 +1,4 @@
-import { partitionTurnMemory, partitionMemoryHistory, resolveSummaryRecords, selectRecentTurnSummaries, normalizeSummaryContextTurns } from '../../features/chat/history-policy.js';
+import { partitionMemoryHistory, resolveSummaryRecords, memoryTurnWindows, selectRecentTurnSummaries, normalizeSummaryContextTurns } from '../../features/chat/history-policy.js';
 import { DEFAULT_BATCH_SUMMARY_PROMPT } from '../../features/chat/summary-generation.js';
 
 function resolveDiagnosticDeps(getDependencies) {
@@ -36,28 +36,70 @@ export function createSummaryLogPanel(getDependencies) {
     const memoryState = {messages:messages || [], longTermSummaries, summaryRanges:stats?.summaryRanges};
     const records = hasRanges ? resolveSummaryRecords(memoryState) : null;
     if (stats?.memoryMode === "turn") {
-      const active = hasRanges ? partitionMemoryHistory(memoryState, {...getSmartContextSettings(), memory_mode:'turn'}).archivedIndices : partitionTurnMemory(messages || [], longTermSummaries, getSmartContextSettings().turn_history_keep).archivedIndices;
+      const history = memoryState.messages;
+      const turnRecords = records || resolveSummaryRecords(memoryState);
+      const active = partitionMemoryHistory(memoryState, {...getSmartContextSettings(), memory_mode:'turn'}).archivedIndices;
+      const windows = memoryTurnWindows(history);
+      const recordsAtStart = new Map(turnRecords.filter(record => record.kind !== 'unknown').map(record => [record.start,record]));
+      const turnNumberAtEnd = new Map(windows.map((window,index) => [window.end,index+1]));
+      const rows = [];
+      for (const record of turnRecords) {
+        if (record.kind === 'unknown') rows.push({record, key:'summary:'+record.index, label:'Tóm tắt #'+(record.index+1)+' · Phạm vi cũ chưa xác định'});
+      }
+      for (let i=0; i<windows.length; i++) {
+        const window = windows[i], record = recordsAtStart.get(window.start);
+        const number = i+1;
+        if (record) {
+          const last = turnNumberAtEnd.get(record.end);
+          rows.push({record,key:'summary:'+record.index,label:(last===number ? 'Lượt '+number : 'Lượt '+number+'–'+last)+' · '+(record.kind==='chunk'?'Gói tổng hợp cũ':'Tóm tắt')});
+          i=last-1;
+        } else {
+          const message = history[window.end];
+          if (message.id != null && (message.content?.trim() || message.originalRawContent?.trim()) && message.memoryCapture?.completed !== false) {
+            rows.push({message,key:'turn:'+message.id,label:'Lượt '+number+' · Chưa có tóm tắt'});
+          }
+        }
+      }
+      const retry = async row => {
+        if (!onRegenerate || expandedIndices.size || stats?.isSummarizing) return;
+        setExpandedIndices(previous => new Set(previous).add(row.key));
+        try {
+          await onRegenerate(row.record ? row.record.index : {messageId:row.message.id});
+        } catch (error) {
+          console.error('Regenerate failed',error);
+          alert('Lỗi khi tạo lại tóm tắt: '+(error instanceof Error ? error.message : String(error)));
+        } finally {
+          setExpandedIndices(previous => {const next=new Set(previous);next.delete(row.key);return next;});
+        }
+      };
       return (0, jsxRuntime.jsxs)("div", {
         className: "space-y-3",
         children: [(0, jsxRuntime.jsx)("p", {
           className: "text-sm text-slate-300",
-          children: (hasRanges ? "Bộ nhớ: " : "Tóm tắt theo từng lượt: ") + longTermSummaries.length + " bản ghi đã lưu; " + active.size + " bản dùng trong prompt"
-        }), longTermSummaries.length === 0 ? (0, jsxRuntime.jsx)("p", {
+          children: "Bộ nhớ: " + longTermSummaries.length + " bản ghi đã lưu; " + active.size + " bản dùng trong prompt"
+        }), rows.length===0 ? (0, jsxRuntime.jsx)("p", {
           className: "text-xs text-slate-500",
-          children: "Chưa có tóm tắt được trích xuất."
-        }) : longTermSummaries.map((summary, index) => (0, jsxRuntime.jsxs)("details", {
+          children: "Chưa có lượt hội thoại để tóm tắt."
+        }) : rows.map(row => (0, jsxRuntime.jsxs)("details", {
           className: "bg-slate-900/30 border border-slate-700 rounded-lg",
           children: [(0, jsxRuntime.jsx)("summary", {
             className: "p-3 text-sm font-semibold text-amber-400 cursor-pointer",
-            children: "Tóm tắt #" + (index + 1) + (records ? (records[index]?.kind === 'chunk' ? ' · Gói tổng hợp cũ' : records[index]?.kind === 'turn' ? (records[index]?.source === 'batch' ? ' · Từng lượt (theo gói)' : ' · Từng lượt (trích xuất)') : ' · Phạm vi cũ chưa xác định') : '') + (active.has(index) ? " (Đưa vào bộ nhớ gửi AI)" : " (Đã lưu, chưa đưa vào prompt)")
+            children: row.label+(row.record ? (active.has(row.record.index) ? " (Đưa vào bộ nhớ gửi AI)" : " (Đã lưu, chưa đưa vào prompt)") : "")
           }), (0, jsxRuntime.jsxs)("div", {
             className: "p-3 border-t border-slate-700 space-y-2",
-            children: [(0, jsxRuntime.jsx)(CopyButton, { textToCopy: summary }), (0, jsxRuntime.jsx)("p", {
-              className: "text-xs text-slate-300 whitespace-pre-wrap",
-              children: summary
-            })]
+            children: [row.record ? (0, jsxRuntime.jsx)(CopyButton, {textToCopy:row.record.summary}) : null,
+              (0, jsxRuntime.jsx)("p", {
+                className: "text-xs text-slate-300 whitespace-pre-wrap",
+                children: row.record ? row.record.summary : "Lượt này chưa có tóm tắt hợp lệ. Có thể tạo lại bằng lời nhắc tóm tắt theo gói."
+              }),
+              onRegenerate && (!row.record || row.record.kind!=='unknown') && (0, jsxRuntime.jsx)("button", {
+                onClick: () => retry(row),
+                disabled: expandedIndices.size>0 || stats?.isSummarizing,
+                className: "px-2 py-1 rounded bg-slate-800 hover:bg-sky-700 text-slate-300 text-xs border border-slate-600 disabled:opacity-50 disabled:cursor-not-allowed",
+                children: expandedIndices.has(row.key) ? "Đang tạo lại..." : "Thử lại (Regenerate)"
+              })]
           })]
-        }, index))]
+        }, row.key))]
       });
     }
     let summaryCount = stats?.summaryCount || 0;

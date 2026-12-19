@@ -484,6 +484,7 @@ export function createChatSessionScreen(getDependencies) {
               chunkSize: resolvedChunkSize,
               summaryRanges: summaryRangesForState(session),
               queueLength: session.queueLength,
+              isSummarizing: session.isSummarizing || session.isLoading,
             },
             longTermSummaries: session.longTermSummaries,
             summaryQueue: session.summaryQueue,

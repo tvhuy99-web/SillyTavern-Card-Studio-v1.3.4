@@ -117,8 +117,29 @@ export function partitionMemoryHistory(state, settings = {}) {
     for (let messageIndex = record.start; messageIndex <= record.end; messageIndex++) covered.add(messageIndex);
   }
   active.sort((left,right) => (left.start ?? -1) - (right.start ?? -1) || left.index-right.index);
+  // Preserve the old partition for callers that need to know which messages
+  // have verified summary coverage. For turn-mode prompts, keep a separate
+  // chronological memory stream and a strictly recent conversation window.
+  const orderedMemory = [];
+  if (settings.memory_mode === 'turn') {
+    const byStart = new Map(active.filter(record => record.kind !== 'unknown').map(record => [record.start, record]));
+    for (const record of active) if (record.kind === 'unknown') orderedMemory.push({summary:record.summary});
+    for (const turn of turns) {
+      if (turn.start >= firstRecent) break;
+      const record = byStart.get(turn.start);
+      if (record) {
+        // System instructions survive summary coverage.
+        const systemMessages = messages.slice(record.start, record.end+1).filter(message => message.role === 'system');
+        if (systemMessages.length) orderedMemory.push({messages:systemMessages});
+        orderedMemory.push({summary:record.summary});
+      } else if (!covered.has(turn.end)) {
+        orderedMemory.push({messages:messages.slice(turn.start,turn.end+1)});
+      }
+    }
+  }
   return { messages: messages.filter((message,messageIndex) => message.role === 'system' || !covered.has(messageIndex)),
-    summaries: active.map(record => record.summary), archivedIndices };
+    summaries: active.map(record => record.summary), archivedIndices, orderedMemory,
+    recentMessages: settings.memory_mode === 'turn' ? messages.slice(firstRecent) : null };
 }
 
 export function planChunkSummary(state, settings = {}) {

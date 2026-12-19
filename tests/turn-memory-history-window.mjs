@@ -49,8 +49,12 @@ const context = await buildHistoryContext({
 });
 assert.ok(context.currentPageLines.includes('AI: Response 16'));
 assert.ok(!context.currentPageLines.includes('AI: Response 15'));
-assert.ok(context.currentPageLines.includes('AI: Response 3'));
-assert.ok(context.currentPageLines.includes('System: System instruction'));
+assert.ok(!context.currentPageLines.includes('AI: Response 3'));
+assert.ok(context.longTermSummaryText.includes('AI: Response 3'));
+assert.ok(context.longTermSummaryText.includes('AI: Greeting'));
+assert.ok(context.longTermSummaryText.indexOf('Summary 2') < context.longTermSummaryText.indexOf('AI: Response 3'));
+assert.ok(context.longTermSummaryText.indexOf('AI: Response 3') < context.longTermSummaryText.indexOf('Summary 4'));
+assert.ok(context.longTermSummaryText.includes('System: System instruction'));
 assert.ok(context.longTermSummaryText.includes('Summary 1'));
 assert.ok(!context.longTermSummaryText.includes('Summary 20'));
 assert.deepEqual(context.promptSummaries, summaries.filter(summary => Number(summary.split(' ')[1]) <= 15));

@@ -73,34 +73,60 @@ export function useSmartContext(dependencies) {
         if (isCurrent() && !isTurnMemory(getSettings())) await triggerSummarization(true);
     }, [summaryQueue, triggerSummarization, sessionId, revision]);
     const regenerateSummary = dependencies.react.useCallback(async index => {
-        if (!isCurrent() || readState().isSummarizing || readState().isLoading || !Number.isSafeInteger(index) || index < 0) return;
+        if (!isCurrent() || readState().isSummarizing || readState().isLoading) return;
         const state = readState(), settings = getSettings();
         const records = resolveSummaryRecords(state);
-        const record = records[index];
-        // A manual regeneration targets one saved record. A legacy aggregate
-        // stays an aggregate; both sources of individual memories share a format.
-        if (!record || record.kind === 'unknown' || isTurnMemory(settings)) return;
+        const missingId = index && typeof index === 'object' ? index.messageId : null;
+        const missing = missingId != null;
+        let record;
+        if (missing) {
+            // A missing turn targets its stable model message ID, not a shifting
+            // summary index. Both the greeting and dialogue turns use this path.
+            if (!isTurnMemory(settings) || state.messages.filter(message => message.id === missingId).length !== 1) return;
+            const turn = memoryTurnWindows(state.messages).find(window => state.messages[window.end].id === missingId);
+            if (!turn || records.some(item => item.kind !== 'unknown' && item.start <= turn.end && item.end >= turn.start)) return;
+            const model = state.messages[turn.end];
+            if (!(model.content?.trim() || model.originalRawContent?.trim()) || model.memoryCapture?.completed === false) return;
+            record = {...turn, kind:'turn'};
+        } else {
+            // A saved summary uses the same regeneration prompt in both modes.
+            if (!Number.isSafeInteger(index) || index < 0) return;
+            record = records[index];
+            if (!record || record.kind === 'unknown') return;
+        }
         const history = state.messages.slice(record.start, record.end+1).map(message => ({...message}));
         const prior = [...state.longTermSummaries], ranges = summaryRangesForState(state);
         const capture = captureMemorySettings(settings);
         const controller = startTask();
         try {
             setSessionData({isSummarizing:true});
-            dependencies.dispatchSystemLog('log', 'system', 'Đang tạo lại tóm tắt #' + (index+1) + ' (Dựa trên dữ liệu gốc)...');
+            dependencies.dispatchSystemLog('log', 'system', missing ? 'Đang bổ sung tóm tắt lượt chưa có bản ghi...' : 'Đang tạo lại tóm tắt #' + (index+1) + ' (Dựa trên dữ liệu gốc)...');
             const tag=summaryOutputTag(settings.turn_summary_tag);
             const firstTurn=memoryTurnWindows(state.messages).findIndex(turn=>turn.start===record.start)+1;
             const options={firstTurn,tag,recent:selectRecentTurnSummaries(state,record.start,settings.summary_context_turns),legacyGroup:record.kind==='chunk'};
-            const response = await awaitAbortable(() => dependencies.generateSummary(history, state.card?.name || 'Character', settings.summarization_prompt, controller.signal, options), controller.signal);
+            const targetHistory = history.map(message => message.content?.trim() ? message : {...message,content:message.originalRawContent || ''});
+            const response = await awaitAbortable(() => dependencies.generateSummary(targetHistory, state.card?.name || 'Character', settings.summarization_prompt, controller.signal, options), controller.signal);
             const now = captureMemorySettings(getSettings());
             if (isCurrent() && now.mode===capture.mode && now.epoch===capture.epoch && sameHistory(record.start, history) && sameSummaries(prior, ranges)) {
                 const [summary]=parseBatchSummaryResponse(response,[firstTurn],tag);
-                const updated = [...prior]; updated[index] = summary;
-                const messages=record.kind==='turn'?readState().messages.map((message,messageIndex)=>messageIndex===record.end?{...message,turnSummary:summary,turnSummaryIndex:index}:message):readState().messages;
-                setSessionData({ longTermSummaries: updated, summaryRanges: ranges, messages });
-                dependencies.dispatchSystemLog('script-success', 'system', 'Đã cập nhật lại nội dung tóm tắt #' + (index+1) + '.');
+                if (missing) {
+                    const patch = appendBatchTurnSummaries(readState(), {start:record.start,end:record.end+1,firstTurn,lastTurn:firstTurn}, [summary]);
+                    setSessionData(patch);
+                } else {
+                    const updated = [...prior]; updated[index] = summary;
+                    const messages=record.kind==='turn'?readState().messages.map((message,messageIndex)=>messageIndex===record.end?{...message,turnSummary:summary,turnSummaryIndex:index}:message):readState().messages;
+                    // A manually generated summary is no longer the exact tag
+                    // extracted from an original AI response.
+                    const updatedRanges = ranges.map((range,i) => i===index && range.kind==='turn' ? {...range,source:'batch'} : range);
+                    setSessionData({ longTermSummaries: updated, summaryRanges: updatedRanges, messages });
+                }
+                dependencies.dispatchSystemLog('script-success', 'system', 'Đã cập nhật tóm tắt lượt ' + firstTurn + '.');
             }
         } catch (error) {
-            if (isCurrent() && !controller.signal.aborted) dependencies.dispatchSystemLog('error', 'system', 'Lỗi tạo lại tóm tắt: ' + (error instanceof Error ? error.message : String(error)));
+            if (isCurrent() && !controller.signal.aborted) {
+                dependencies.dispatchSystemLog('error', 'system', 'Lỗi tạo lại tóm tắt: ' + (error instanceof Error ? error.message : String(error)));
+                throw error;
+            }
         } finally {
             finishTask(controller);
             if (isCurrent()) setSessionData({isSummarizing:false});

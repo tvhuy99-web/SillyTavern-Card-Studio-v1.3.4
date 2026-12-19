@@ -202,7 +202,7 @@ export async function assemblePrompt(
     allDefinitions,
     externalLorebooks,
     disableInteractiveMode,
-    longTermSummaries: historyContext.promptSummaries,
+    longTermSummaries: historyContext.longTermMemorySections,
     worldInfoBeforeItems: worldInfo.worldInfoBeforeItems,
     worldInfoAfterItems: worldInfo.worldInfoAfterItems,
     allWorldInfoItems: worldInfo.allWorldInfoItems,

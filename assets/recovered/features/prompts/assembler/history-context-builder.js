@@ -1,4 +1,4 @@
-import { partitionTurnMemory, partitionMemoryHistory } from '../../chat/history-policy.js';
+import { partitionMemoryHistory } from '../../chat/history-policy.js';
 import { extractStoryContent } from '../../../../m4/features/prompts/story-content.js';
 
 const HISTORY_SLICE_MS = 5;
@@ -79,26 +79,19 @@ export async function buildHistoryContext({
   expandMacros,
   deps,
 }) {
-  const turnMemory = Array.isArray(summaryRanges)
-    ? partitionMemoryHistory({messages:historyMessages, longTermSummaries, summaryRanges}, {memory_mode:summaryChunkSize === 0 ? 'turn' : 'chunk', turn_history_keep:turnHistoryKeep})
-    : summaryChunkSize === 0 ? partitionTurnMemory(historyMessages, longTermSummaries, turnHistoryKeep) : null;
+  const turnMode = summaryChunkSize === 0;
+  const turnMemory = Array.isArray(summaryRanges) || turnMode
+    ? partitionMemoryHistory({messages:historyMessages, longTermSummaries, summaryRanges}, {memory_mode:turnMode ? 'turn' : 'chunk', turn_history_keep:turnHistoryKeep})
+    : null;
   const promptSummaries = turnMemory ? turnMemory.summaries : longTermSummaries;
-  const longTermSummaryText = promptSummaries.length > 0
-    ? `${promptSummaries.join('\n\n---\n\n')}`
-    : 'Đây là khởi đầu của cuộc trò chuyện.';
 
   const pageStartIndex = findCurrentPageStartIndex(
     historyMessages,
     longTermSummaries.length * summaryChunkSize,
   );
-  let currentPageMessages = turnMemory
-    ? turnMemory.messages
-    : historyMessages.slice(pageStartIndex);
-  if (contextMode === 'ai_only') {
-    currentPageMessages = currentPageMessages.filter(
-      message => message.role === 'model' || message.role === 'system',
-    );
-  }
+  const currentPageMessages = turnMode
+    ? turnMemory.recentMessages
+    : turnMemory ? turnMemory.messages : historyMessages.slice(pageStartIndex);
 
   const useOfficialPromptRegex = deps.getRegexEngineMode() === 'official-local' && !disableInteractiveMode;
   const regexMacros = {
@@ -152,37 +145,48 @@ export async function buildHistoryContext({
     return processed;
   };
 
-  const currentPageLines = [];
   let sliceStart = nowMs();
-  for (let messageIndex = 0; messageIndex < currentPageMessages.length; messageIndex += 1) {
-    const message = currentPageMessages[messageIndex];
-    const rawContent = selectMessageSourceContent(
-      message,
-      useOfficialPromptRegex || Boolean(disableInteractiveMode),
-    );
-    const regexProcessedContent = applyPromptRegex(message, rawContent);
-    const storyContent = historyStory(message, regexProcessedContent);
-    const expandedContent = expandMacros(storyContent);
-
-    let formattedLine = null;
-    if (expandedContent.trim()) {
-      if (message.role === 'user') {
-        formattedLine = `${userName}: ${expandedContent}`;
-      } else if (message.role === 'system') {
-        formattedLine = `System: ${expandedContent}`;
-      } else {
-        formattedLine = `${characterName}: ${expandedContent}`;
+  const formatHistoryMessages = async messages => {
+    const lines = [];
+    for (let index=0; index<messages.length; index++) {
+      const message = messages[index];
+      if (contextMode === 'ai_only' && message.role !== 'model' && message.role !== 'system') continue;
+      const rawContent = selectMessageSourceContent(
+        message,
+        useOfficialPromptRegex || Boolean(disableInteractiveMode),
+      );
+      const regexProcessedContent = applyPromptRegex(message, rawContent);
+      const storyContent = historyStory(message, regexProcessedContent);
+      const expandedContent = expandMacros(storyContent);
+      if (expandedContent.trim()) {
+        const name = message.role === 'user' ? userName : message.role === 'system' ? 'System' : characterName;
+        lines.push(`${name}: ${expandedContent}`);
+      }
+      if (nowMs() - sliceStart >= HISTORY_SLICE_MS && index+1 < messages.length) {
+        await yieldMacrotask();
+        sliceStart = nowMs();
       }
     }
-
-    if (formattedLine) {
-      currentPageLines.push(formattedLine);
+    return lines;
+  };
+  const longTermMemorySections = [];
+  if (turnMode) {
+    for (const entry of turnMemory.orderedMemory) {
+      if (Object.hasOwn(entry, 'summary')) longTermMemorySections.push(entry.summary);
+      else {
+        const lines = await formatHistoryMessages(entry.messages);
+        if (lines.length) longTermMemorySections.push(lines.join('\n'));
+      }
+      if (nowMs() - sliceStart >= HISTORY_SLICE_MS) {
+        await yieldMacrotask();
+        sliceStart = nowMs();
+      }
     }
-    if (messageIndex + 1 < currentPageMessages.length && nowMs() - sliceStart >= HISTORY_SLICE_MS) {
-      await yieldMacrotask();
-      sliceStart = nowMs();
-    }
-  }
+  } else longTermMemorySections.push(...promptSummaries);
+  const longTermSummaryText = longTermMemorySections.length
+    ? longTermMemorySections.join('\n\n---\n\n')
+    : 'Đây là khởi đầu của cuộc trò chuyện.';
+  const currentPageLines = await formatHistoryMessages(currentPageMessages);
 
   if (currentPageLines.length === 0) {
     currentPageLines.push(
@@ -234,6 +238,7 @@ export async function buildHistoryContext({
 
   return {
     promptSummaries,
+    longTermMemorySections,
     longTermSummaryText,
     currentPageLines,
     currentPageHistoryText,
