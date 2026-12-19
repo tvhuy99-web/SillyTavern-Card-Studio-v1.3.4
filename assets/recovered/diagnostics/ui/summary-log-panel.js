@@ -56,7 +56,7 @@ export function createSummaryLogPanel(getDependencies) {
         } else {
           const message = history[window.end];
           if (message.id != null && (message.content?.trim() || message.originalRawContent?.trim()) && message.memoryCapture?.completed !== false) {
-            rows.push({message,key:'turn:'+message.id,label:'Lượt '+number+' · Chưa có tóm tắt'});
+            rows.push({message,key:'turn:'+message.id,label:'Lượt '+number+' · Chưa được tóm tắt'});
           }
         }
       }
@@ -83,7 +83,7 @@ export function createSummaryLogPanel(getDependencies) {
         }) : rows.map(row => (0, jsxRuntime.jsxs)("details", {
           className: "bg-slate-900/30 border border-slate-700 rounded-lg",
           children: [(0, jsxRuntime.jsx)("summary", {
-            className: "p-3 text-sm font-semibold text-amber-400 cursor-pointer",
+            className: "p-3 text-sm font-semibold cursor-pointer "+(row.record ? "text-amber-400" : "text-red-400"),
             children: row.label+(row.record ? (active.has(row.record.index) ? " (Đưa vào bộ nhớ gửi AI)" : " (Đã lưu, chưa đưa vào prompt)") : "")
           }), (0, jsxRuntime.jsxs)("div", {
             className: "p-3 border-t border-slate-700 space-y-2",
