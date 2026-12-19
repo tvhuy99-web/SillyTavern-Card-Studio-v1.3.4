@@ -46,13 +46,13 @@ export function createSummaryLogPanel(getDependencies) {
       for (const record of turnRecords) {
         if (record.kind === 'unknown') rows.push({record, key:'summary:'+record.index, label:'Tóm tắt #'+(record.index+1)+' · Phạm vi cũ chưa xác định'});
       }
-      for (let i=0; i<windows.length; i++) {
-        const window = windows[i], record = recordsAtStart.get(window.start);
-        const number = i+1;
+      for (let turnIndex=0; turnIndex<windows.length; turnIndex++) {
+        const window = windows[turnIndex], record = recordsAtStart.get(window.start);
+        const number = turnIndex+1;
         if (record) {
           const last = turnNumberAtEnd.get(record.end);
           rows.push({record,key:'summary:'+record.index,label:(last===number ? 'Lượt '+number : 'Lượt '+number+'–'+last)+' · '+(record.kind==='chunk'?'Gói tổng hợp cũ':'Tóm tắt')});
-          i=last-1;
+          turnIndex=last-1;
         } else {
           const message = history[window.end];
           if (message.id != null && (message.content?.trim() || message.originalRawContent?.trim()) && message.memoryCapture?.completed !== false) {

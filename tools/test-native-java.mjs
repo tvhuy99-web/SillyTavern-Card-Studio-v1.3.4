@@ -11,7 +11,7 @@ function run(command, args) {
   if (result.status !== 0) throw new Error(`${command} failed: ${result.error || result.signal || result.status}`);
 }
 try {
-  const helpers = ['NativeSerialWorker','NativeExportSession','NativeGenerationLease','NativeModelFiles','NativeOnnxModelSet','NativeExportJournal','NativeRequestLedger','AiStudioOrigin','AiStudioCompletionPolicy','AiStudioPageScripts','GeminiWebOrigin','GeminiWebCompletionGate','GeminiWebPageScripts'];
+  const helpers = ['NativeSerialWorker','NativeExportSession','NativeGenerationLease','NativeModelFiles','NativeOnnxModelSet','NativeExportJournal','NativeRequestLedger','AiStudioOrigin','AiStudioCompletionPolicy','AiStudioPageScripts','AiStudioThinkingPageScripts','GeminiWebOrigin','GeminiWebCompletionGate','GeminiWebPageScripts'];
   run('javac', ['--release','21','-d',temp,...helpers.map(name=>`android-native/${name}.java`),'tests/native/NativeArchitectureTest.java']);
   run('java',['-cp',temp,'com.tvhuy99.cardstudio.NativeArchitectureTest',join(root,'android-native'),temp]);
   for (const name of ['install','thinking-open','thinking-select','thinking-verify']) {

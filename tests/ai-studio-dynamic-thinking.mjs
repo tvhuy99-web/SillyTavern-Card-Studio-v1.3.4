@@ -43,7 +43,7 @@ inherited=updateAiStudioThinkingSetting(inherited,'aistudio_model','gemini-x');
 assert.equal(resolveAiStudioThinking(inherited,undefined,true),'extra high');
 
 // Run the same WebView expressions used by native discovery, selection and verification.
-const java=fs.readFileSync(new URL('../android-native/AiStudioPageScripts.java',import.meta.url),'utf8');
+const java=fs.readFileSync(new URL('../android-native/AiStudioThinkingPageScripts.java',import.meta.url),'utf8');
 const decode=s=>s.replaceAll('\\\\','\\');
 const helper=decode(java.match(/THINKING_HELPERS_JS = """([\s\S]*?)""";/)[1]);
 function script(name,level=''){

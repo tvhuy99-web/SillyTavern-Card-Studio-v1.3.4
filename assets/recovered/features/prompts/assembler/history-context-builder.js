@@ -148,8 +148,8 @@ export async function buildHistoryContext({
   let sliceStart = nowMs();
   const formatHistoryMessages = async messages => {
     const lines = [];
-    for (let index=0; index<messages.length; index++) {
-      const message = messages[index];
+    for (let messageIndex = 0; messageIndex < messages.length; messageIndex += 1) {
+      const message = messages[messageIndex];
       if (contextMode === 'ai_only' && message.role !== 'model' && message.role !== 'system') continue;
       const rawContent = selectMessageSourceContent(
         message,
@@ -162,7 +162,7 @@ export async function buildHistoryContext({
         const name = message.role === 'user' ? userName : message.role === 'system' ? 'System' : characterName;
         lines.push(`${name}: ${expandedContent}`);
       }
-      if (nowMs() - sliceStart >= HISTORY_SLICE_MS && index+1 < messages.length) {
+      if (nowMs() - sliceStart >= HISTORY_SLICE_MS && messageIndex + 1 < messages.length) {
         await yieldMacrotask();
         sliceStart = nowMs();
       }

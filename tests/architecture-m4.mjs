@@ -106,8 +106,10 @@ assert.ok(production.includes('turnPolicy.compactModelMessages(messages, { keepL
 assert.ok(production.includes('chat_history: state.messages.map(message => `[${message.role}] ${contextContent(message)}`)'));
 assert.ok(!production.includes('chat_history:n.messages.map(e=>`[${e.role}] ${e.content}`).join("\\n")'));
 assert.ok(
-  production.includes('for (let messageIndex = 0; messageIndex < currentPageMessages.length; messageIndex += 1)'),
-  'current_page_history preprocessing must iterate currentPageMessages cleanly',
+  production.includes('for (let messageIndex = 0; messageIndex < messages.length; messageIndex += 1)') &&
+  production.includes('const currentPageLines = await formatHistoryMessages(currentPageMessages);') &&
+  production.includes('const lines = await formatHistoryMessages(entry.messages);'),
+  'recent history and unsummarized archived turns must share the same ordered preprocessing',
 );
 assert.ok(
   production.includes('const story = extractStoryContent(source);') &&

@@ -50,6 +50,48 @@ assert.equal(previousList.file, listPath);
 assert.equal(previousList.hash, 'a92c08b5cd1974cc7882f0d3ebeabfdd5c8e5260c1c0f4981c6ef9670c7247cc');
 expected.set('createMessageList', { ...previousList, line: 55,
   hash: '6884c803761a6c1fff36d06f0b20e809637a3bf9adae795bea747cb111c460c2' });
+// Deliberate changes to these reviewed feature modules since the immutable
+// migration reference. Pin the entire source blob (including helpers), then
+// read its factory AST from the pinned Git object, not from mutable worktree
+// contents. Only existing factory identities in these explicitly listed
+// modules can change; unrelated factories still use the original reference.
+const reviewedFeatureModules = [
+  // Chronological per-turn summary diagnostics, retry actions and missing-summary indicator.
+  ["src/diagnostics/ui/summary-log-panel.js", "ee631d14b299eae005b87894cb9c1ea83b317fdf", ["createSummaryLogPanel"]],
+  // Missing-summary toast wiring.
+  ["src/features/chat/hooks/use-conversation.js", "dac3bfad062860a314921ed9c4330a7dc02d672c", ["createConversationHook"]],
+  // Prompt HTML preservation and cached interactive splits.
+  ["src/features/chat/regex-processing.js", "a5461580556747662fc2ef3b11a41b00c3b53afe", ["createRegexProcessing"]],
+  // Manual retry busy state.
+  ["src/features/chat/ui/chat-session-screen.js", "ad518c3122fa188eaa7a49a38e764eb594a4ee7a", ["createChatSessionScreen"]],
+  // History macro performance and lazy lookups.
+  ["src/features/prompts/macro-processing.js", "c04c13666da1a1fd0f5c53afc462aa7a0ba8bf87", ["createMacroProcessing"]],
+  // Chronologically mixed long-term memory in prompt diagnostics.
+  ["src/features/prompts/prompt-assembler.js", "dd7b9c85a2ba50771a335201867f782dc00a634a", ["createPromptAssembler"]],
+  // Model-specific AI Studio thinking catalog and cache.
+  ["src/providers/aistudio/model-catalog.js", "805879f5c1ecd279d6da0a494a74b506e0fe9847", ["createAiStudioModelCatalog"]],
+  // Resolve AI Studio thinking by selected model.
+  ["src/providers/aistudio/text.js", "10b2dde71eba2cb7305517fb1663297aea661b8f", ["createAiStudioTextProvider"]],
+  // Separate Chat and Tool thinking routing.
+  ["src/providers/common/host-provider-bindings.js", "6b7a5e91b2a45ea501bf3dbaa666882e6cef2655", ["createHostConnectionServices","createHostGenerationBindings"]],
+  // Per-model thinking settings and provider resolution.
+  ["src/providers/common/provider-registry.js", "fa03dfd0ad22f1fdc457c7e35d43cc8459e81f5f", ["createProviderRegistry"]],
+  // Preserve edited model response source for future last_turn.
+  ["src/runtime/card-runtime/host/chat-rpc.js", "5763390d1351d2a8daa9108ac7506ed58fbedb61", ["createChatRpcHandlers"]],
+  // Dynamic per-model thinking settings.
+  ["src/ui/settings/connection-settings-screen.js", "c05948a075d670038ad897c7dac45beaecf755d2", ["createConnectionSettingsScreen"]],
+  // Preserve per-model thinking when switching model.
+  ["src/ui/settings/quick-connection-dialog.js", "83acb7e231bbc73d69986124385ef3a60d4162e5", ["createQuickConnectionDialog"]],
+];
+for (const [modulePath, reviewedBlob, factoryNames] of reviewedFeatureModules) {
+  assert.equal(git(['hash-object', modulePath]).trim(), reviewedBlob, 'Unexpected reviewed feature change: '+modulePath);
+  const reviewedFactories = inventory([[modulePath, git(['cat-file','blob',reviewedBlob])]]);
+  assert.deepEqual([...reviewedFactories.keys()].sort(), [...factoryNames].sort(), 'Unexpected reviewed factory identities: '+modulePath);
+  for (const factoryName of factoryNames) {
+    assert.equal(expected.get(factoryName)?.file, modulePath, 'Reviewed factory must retain its original owner: '+factoryName);
+    expected.set(factoryName, reviewedFactories.get(factoryName));
+  }
+}
 const report = strictFactoryParity(expected,current);
 const old = inventory(historical(accepted));
 const migration = compareInventories(old,current);

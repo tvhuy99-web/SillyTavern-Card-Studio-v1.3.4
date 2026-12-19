@@ -117,7 +117,7 @@ export function useSmartContext(dependencies) {
                     const messages=record.kind==='turn'?readState().messages.map((message,messageIndex)=>messageIndex===record.end?{...message,turnSummary:summary,turnSummaryIndex:index}:message):readState().messages;
                     // A manually generated summary is no longer the exact tag
                     // extracted from an original AI response.
-                    const updatedRanges = ranges.map((range,i) => i===index && range.kind==='turn' ? {...range,source:'batch'} : range);
+                    const updatedRanges = ranges.map((range,rangeIndex) => rangeIndex===index && range.kind==='turn' ? {...range,source:'batch'} : range);
                     setSessionData({ longTermSummaries: updated, summaryRanges: updatedRanges, messages });
                 }
                 dependencies.dispatchSystemLog('script-success', 'system', 'Đã cập nhật tóm tắt lượt ' + firstTurn + '.');
