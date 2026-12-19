@@ -22,11 +22,13 @@ async function clickTab(id, panelId) {
   await waitFor(() => doc().getElementById(id)?.getAttribute('aria-selected') === 'true' && doc().getElementById(panelId), panelId);
   check(true, 'mount and navigate ' + panelId);
 }
-async function choose(label, option) {
+async function choose(label, option, expectedOptions) {
   await waitFor(() => [...doc().querySelectorAll('button')].some(button => button.getAttribute('aria-label')?.startsWith(label + ': ')), label);
   [...doc().querySelectorAll('button')].find(button => button.getAttribute('aria-label')?.startsWith(label + ': ')).click();
   await waitFor(() => doc().querySelector('dialog[open]'), 'open ' + label);
-  const choice = [...doc().querySelectorAll('dialog[open] button[aria-pressed]')].find(button => button.textContent === option);
+  const choices = [...doc().querySelectorAll('dialog[open] button[aria-pressed]')];
+  if (expectedOptions) check(JSON.stringify(choices.map(button => button.textContent)) === JSON.stringify(expectedOptions), label + ' uses exactly the detected model options');
+  const choice = choices.find(button => button.textContent === option);
   check(Boolean(choice), label + ' offers ' + option);
   choice.click();
   await waitFor(() => !doc().querySelector('dialog[open]'), 'close ' + label);
@@ -51,6 +53,11 @@ let report;
 try {
   await testGeminiWebFixture(check);
   await testAiStudioFixture(check);
+  // Chrome has no Android AI Studio plugin. Seed the same cache a successful
+  // native model-capability discovery writes; do not expect hardcoded levels.
+  const simulatedThinking = [{value:'high',label:'High'},{value:'extra high',label:'Extra High'},{value:'low',label:'Low'}];
+  const detectedThinkingLabels = ['Mặc định theo trang web (AI Studio)', ...simulatedThinking.map(option => option.label)];
+  localStorage.setItem('sts_ai_studio_thinking_levels_v1', JSON.stringify([['default',{at:Date.now(),status:'detected',options:simulatedThinking}]]));
   frame.src = '/index.html';
   await waitFor(() => doc()?.querySelector('.app-shell') && frame.contentWindow.__STS_BUILD_PIPELINE__?.status === 'production-active', 'React root and application bootstrap', 20000);
   check(doc().querySelector('h1')?.textContent === 'SillyTavern Card Studio', 'actual React header');
@@ -123,10 +130,10 @@ try {
       check(doc().activeElement?.getAttribute('aria-label') === 'Giao thức Proxy: Google Native', 'proxy protocol choice restores focus');
     }
     if (provider === 'aistudio') {
-      await choose('Mức suy nghĩ API chính', 'Cao');
+      await choose('Mức suy nghĩ API chính', 'Extra High', detectedThinkingLabels);
       [...doc().querySelectorAll('button')].find(button => button.textContent === 'API phụ').click();
       await waitFor(() => doc().querySelector('button[aria-label^="Mức suy nghĩ API phụ:"]'), 'auxiliary thinking selector');
-      await choose('Mức suy nghĩ API phụ', 'Thấp');
+      await choose('Mức suy nghĩ API phụ', 'Low', detectedThinkingLabels);
       [...doc().querySelectorAll('button')].find(button => button.textContent === 'Áp dụng').click();
       await pause(100);
       const previousDocument = doc();
@@ -134,9 +141,9 @@ try {
       await waitFor(() => doc() !== previousDocument && doc()?.querySelector('.app-shell'), 'reloaded settings');
       await clickTab('tab-settings', 'tabpanel-settings');
       await clickTab('settings-subtab-api', 'settings-subtabpanel-api');
-      await waitFor(() => doc().querySelector('button[aria-label="Mức suy nghĩ API chính: Cao"]'), 'saved main thinking');
+      await waitFor(() => doc().querySelector('button[aria-label="Mức suy nghĩ API chính: Extra High"]'), 'saved main thinking');
       [...doc().querySelectorAll('button')].find(button => button.textContent === 'API phụ').click();
-      await waitFor(() => doc().querySelector('button[aria-label="Mức suy nghĩ API phụ: Thấp"]'), 'saved auxiliary thinking');
+      await waitFor(() => doc().querySelector('button[aria-label="Mức suy nghĩ API phụ: Low"]'), 'saved auxiliary thinking');
       check(true, 'AI Studio thinking levels persist independently across reload');
       [...doc().querySelectorAll('button')].find(button => button.textContent === 'API chính').click();
       await waitFor(selector, 'main API tab');
