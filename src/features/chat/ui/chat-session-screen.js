@@ -478,6 +478,7 @@ export function createChatSessionScreen(getDependencies) {
             onLorebookCreatorOpen: () => setIsLorebookCreatorOpen(true),
             summaryStats: {
               memoryMode: isTurnMemory(summarySettings) ? "turn" : "chunk",
+              getHistoryPreview: session.getHistoryPreview,
               messageCount: unsummarizedTurnCount,
               summaryCount: session.longTermSummaries.length,
               contextDepth,

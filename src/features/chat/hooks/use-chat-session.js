@@ -1,3 +1,4 @@
+import { buildConversationHistoryPreview } from '../../prompts/prompt-service.js';
 import { useSessionView } from './session-view.js';
 import { planChunkSummary, isTurnMemory } from '../history-policy.js';
 import { useSessionPersistence } from './use-session-persistence.js';
@@ -81,7 +82,13 @@ export function createChatSessionHook(dependencies) {
       else console.warn('Could not find a valid user message to regenerate from.');
     }, [state.messages, state.isLoading, deleteMessage, sendMessage, diagnostics]);
     return {
-      ...state, isSummarizing, queueLength, summaryQueue, isInputLocked, isAutoLooping, quickReplies, scriptButtons, interactiveError, isStoryMode,
+      ...state,
+      getHistoryPreview: () => buildConversationHistoryPreview(state, {
+        getRegexEngineMode: dependencies.readCardRuntimeEngineMode,
+        processRegex: dependencies.processRegex,
+        extractRegexScripts: dependencies.extractRegexScripts,
+      }),
+      isSummarizing, queueLength, summaryQueue, isInputLocked, isAutoLooping, quickReplies, scriptButtons, interactiveError, isStoryMode,
       sendMessage, regenerateLastResponse, stopGeneration, deleteMessage, deleteOneMessage, deleteLastTurn, editMessage, saveSession, changePreset, changePersona, triggerSmartContext, handleRegenerateSummary, handleRetryFailedTask, handleScriptButtonClick, executeSlashCommands, handleUserDecision, handleRetryMythic: manualMythicTrigger, cancelStoryMode: state.clearStoryQueue, setError: state.setError, handleArenaSelection, handleArenaRetry, setIsAutoLooping,
       updateAuthorNote: value => state.setSessionData({ authorNote: value }), updateWorldInfoState: value => state.setSessionData({ worldInfoState: value }), updateWorldInfoPinned: value => state.setSessionData({ worldInfoPinned: value }), updateWorldInfoPlacement: value => state.setSessionData({ worldInfoPlacement: value }), updateVisualState: (key, value) => updateSessionVisualState(state, key, value), clearLogs: diagnostics.clearLogs, advanceStoryChunk,
     };

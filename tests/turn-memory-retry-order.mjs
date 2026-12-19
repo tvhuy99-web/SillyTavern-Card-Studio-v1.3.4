@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import { buildTurnSummaryPatch, resolveSummaryRecords } from '../src/features/chat/history-policy.js';
 import { useSmartContext } from '../src/features/chat/hooks/use-smart-context.js';
+import { buildConversationHistoryPreview } from '../src/features/prompts/prompt-service.js';
+import { buildBatchSummaryPrompt } from '../src/features/chat/summary-generation.js';
+import { extractStoryContent } from '../src/features/prompts/story-content.js';
 import { buildHistoryContext } from '../src/features/prompts/assembler/history-context-builder.js';
 import { createSummaryLogPanel } from '../src/diagnostics/ui/summary-log-panel.js';
 
@@ -34,7 +37,7 @@ const hook = () => useSmartContext({sessionStore:store,react:{useCallback:fn=>fn
 const jsx=(type,props,key)=>({type,props,key});
 const SummaryLogPanel=createSummaryLogPanel(()=>({react:{useState:init=>[init,()=>{}]},jsxRuntime:{jsx,jsxs:jsx},CopyButton:'copy',getSmartContextSettings:()=>settings}));
 const nodes=(node,type)=>Array.isArray(node)?node.flatMap(n=>nodes(n,type)):node&&typeof node==='object'?[...(node.type===type?[node]:[]),...nodes(node.props?.children,type)]:[];
-const render=()=>SummaryLogPanel({messages:state.messages,stats:{memoryMode:'turn',summaryRanges:state.summaryRanges},longTermSummaries:state.longTermSummaries,onRegenerate:hook().handleRegenerateSummary});
+const render=()=>SummaryLogPanel({messages:state.messages,stats:{memoryMode:'turn',summaryRanges:state.summaryRanges,getHistoryPreview:()=>buildConversationHistoryPreview(state,{getRegexEngineMode:()=> 'legacy'})},longTermSummaries:state.longTermSummaries,onRegenerate:hook().handleRegenerateSummary});
 const row=(number)=>nodes(render(),'details').find(d=>nodes(d,'summary')[0].props.children.startsWith('Lượt '+number+' ·'));
 const retry=async number=>{
   const button=nodes(row(number),'button')[0];
@@ -46,21 +49,26 @@ assert.equal(nodes(row(4),'summary')[0].props.children,'Lượt 4 · Chưa đư�
 assert.ok(nodes(row(4),'summary')[0].props.className.includes('text-red-400'));
 const rowText = number => nodes(row(number),'p')[0].props.children;
 assert.equal(rowText(1),'Opening greeting');
-assert.equal(rowText(4),'Response 4 [raw status]');
+assert.equal(rowText(4),'Response 4');
 const missingTurn = state.messages.find(message => message.id==='a4');
-const savedRaw = missingTurn.fullRawContent;
-missingTurn.fullRawContent = '  <content>Full response</content>\n<status_block>State</status_block>  ';
-assert.equal(rowText(4),missingTurn.fullRawContent);
 const savedContent = missingTurn.content;
+const fullResponse = '<thinking>Private thought</thinking>\n<content>Response 4</content>\n<status_block>State 42%</status_block>\n[CHOICE: Continue]';
+missingTurn.fullRawContent = fullResponse;
+missingTurn.originalRawContent = fullResponse;
+missingTurn.content = '<content>Response 4</content>[CHOICE: Continue]';
+assert.equal(rowText(4),'Response 4');
+assert.equal((await build()).longTermMemorySections[3], 'User: Input 4\nAI: '+rowText(4));
+// Official prompt-only Regex and macros must also affect the diagnostic preview.
+const official = {getRegexEngineMode:()=> 'official-local'};
+state.card.extensions = {regex_scripts:[{findRegex:'Response 4',replaceString:'{{char}} edited',placement:[2],promptOnly:true}]};
+const preview = buildConversationHistoryPreview(state,official);
+assert.equal(preview(state.messages.indexOf(missingTurn)),'AI edited');
+delete state.card.extensions;
 missingTurn.content = '';
-assert.equal(rowText(4),missingTurn.fullRawContent);
-missingTurn.content = savedContent;
-missingTurn.fullRawContent = '  ';
 missingTurn.originalRawContent = '<content>Legacy original response</content>';
-assert.equal(rowText(4),missingTurn.originalRawContent);
+assert.equal(rowText(4),'Legacy original response');
+missingTurn.content = savedContent;
 delete missingTurn.originalRawContent;
-assert.equal(rowText(4),missingTurn.content);
-missingTurn.fullRawContent = savedRaw;
 await retry(4);
 assert.ok(!nodes(row(4),'summary')[0].props.children.includes('Chưa được tóm tắt'));
 assert.equal(rowText(4),fact('Retried 4'));
@@ -68,7 +76,11 @@ assert.deepEqual(requests.at(-1).history.map(m=>m.id),['u4','a4']);
 assert.equal(requests.at(-1).options.firstTurn,4);
 assert.deepEqual(requests.at(-1).options.recent.map(r=>r.id),[2,3]);
 assert.equal(state.messages.find(m=>m.id==='a4').turnSummary,fact('Retried 4'));
-assert.equal(state.messages.find(m=>m.id==='a4').fullRawContent,'Response 4 [raw status]');
+assert.equal(state.messages.find(m=>m.id==='a4').fullRawContent,fullResponse);
+assert.equal(requests.at(-1).history[1].content,fullResponse);
+assert.equal(requests.at(-1).options.rawTarget,true);
+const retryPrompt = buildBatchSummaryPrompt(requests.at(-1).history,'AI',settings.summarization_prompt,requests.at(-1).options,extractStoryContent);
+assert.ok(retryPrompt.includes(JSON.stringify(fullResponse)), 'AI retry request must contain the unfiltered original, including status and choices');
 assert.equal(resolveSummaryRecords(state).at(-1).source,'batch');
 prompt=await build();
 assert.deepEqual(prompt.longTermMemorySections,['AI: Opening greeting','Summary 2','Summary 3',fact('Retried 4'),'Summary 5','Summary 6','Summary 7']);

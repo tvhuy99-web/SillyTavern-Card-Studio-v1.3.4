@@ -1,7 +1,7 @@
 import { useSessionView } from './session-view.js';
 import { awaitAbortable } from '../../../core/async/cancellation.js';
 import { isTurnMemory, planChunkSummary, resolveSummaryRecords, summaryRangesForState, captureMemorySettings, selectRecentTurnSummaries, appendBatchTurnSummaries, memoryTurnWindows } from '../history-policy.js';
-import { parseBatchSummaryResponse, summaryOutputTag } from '../summary-generation.js';
+import { parseBatchSummaryResponse, summaryOutputTag, summaryOriginalContent } from '../summary-generation.js';
 
 export function useSmartContext(dependencies) {
     const stateView = useSessionView(dependencies.sessionStore);
@@ -11,7 +11,7 @@ export function useSmartContext(dependencies) {
     const readState = () => dependencies.sessionStore.getState();
     const sameHistory = (start, snapshot) => snapshot.every((message, offset) => {
         const current = readState().messages[start + offset];
-        return current && current.id === message.id && current.role === message.role && current.content === message.content && current.is_hidden === message.is_hidden;
+        return current && current.id === message.id && current.role === message.role && current.content === message.content && summaryOriginalContent(current) === summaryOriginalContent(message) && current.is_hidden === message.is_hidden;
     });
     const sameSummaries = (snapshot, ranges) => {
         const current = readState();
@@ -86,7 +86,7 @@ export function useSmartContext(dependencies) {
             const turn = memoryTurnWindows(state.messages).find(window => state.messages[window.end].id === missingId);
             if (!turn || records.some(item => item.kind !== 'unknown' && item.start <= turn.end && item.end >= turn.start)) return;
             const model = state.messages[turn.end];
-            if (!(model.content?.trim() || model.originalRawContent?.trim()) || model.memoryCapture?.completed === false) return;
+            if (!summaryOriginalContent(model).trim() || model.memoryCapture?.completed === false) return;
             record = {...turn, kind:'turn'};
         } else {
             // A saved summary uses the same regeneration prompt in both modes.
@@ -103,8 +103,8 @@ export function useSmartContext(dependencies) {
             dependencies.dispatchSystemLog('log', 'system', missing ? 'Đang bổ sung tóm tắt lượt chưa có bản ghi...' : 'Đang tạo lại tóm tắt #' + (index+1) + ' (Dựa trên dữ liệu gốc)...');
             const tag=summaryOutputTag(settings.turn_summary_tag);
             const firstTurn=memoryTurnWindows(state.messages).findIndex(turn=>turn.start===record.start)+1;
-            const options={firstTurn,tag,recent:selectRecentTurnSummaries(state,record.start,settings.summary_context_turns),legacyGroup:record.kind==='chunk'};
-            const targetHistory = history.map(message => message.content?.trim() ? message : {...message,content:message.originalRawContent || ''});
+            const options={firstTurn,tag,recent:selectRecentTurnSummaries(state,record.start,settings.summary_context_turns),legacyGroup:record.kind==='chunk',rawTarget:true};
+            const targetHistory = history.map(message => ({...message,content:summaryOriginalContent(message)}));
             const response = await awaitAbortable(() => dependencies.generateSummary(targetHistory, state.card?.name || 'Character', settings.summarization_prompt, controller.signal, options), controller.signal);
             const now = captureMemorySettings(getSettings());
             if (isCurrent() && now.mode===capture.mode && now.epoch===capture.epoch && sameHistory(record.start, history) && sameSummaries(prior, ranges)) {

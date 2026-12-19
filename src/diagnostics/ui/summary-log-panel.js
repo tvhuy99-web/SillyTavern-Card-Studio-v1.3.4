@@ -1,3 +1,4 @@
+import { buildConversationHistoryPreview } from '../../features/prompts/prompt-service.js';
 import { partitionMemoryHistory, resolveSummaryRecords, memoryTurnWindows, selectRecentTurnSummaries, normalizeSummaryContextTurns } from '../../features/chat/history-policy.js';
 import { DEFAULT_BATCH_SUMMARY_PROMPT } from '../../features/chat/summary-generation.js';
 
@@ -43,6 +44,7 @@ export function createSummaryLogPanel(getDependencies) {
       const recordsAtStart = new Map(turnRecords.filter(record => record.kind !== 'unknown').map(record => [record.start,record]));
       const turnNumberAtEnd = new Map(windows.map((window,index) => [window.end,index+1]));
       const rows = [];
+      const historyPreview = stats.getHistoryPreview?.() || buildConversationHistoryPreview({ messages: history });
       for (const record of turnRecords) {
         if (record.kind === 'unknown') rows.push({record, key:'summary:'+record.index, label:'Tóm tắt #'+(record.index+1)+' · Phạm vi cũ chưa xác định'});
       }
@@ -55,9 +57,9 @@ export function createSummaryLogPanel(getDependencies) {
           turnIndex=last-1;
         } else {
           const message = history[window.end];
-          const response = [message.fullRawContent, message.originalRawContent, message.content].find(value => typeof value === 'string' && value.trim());
-          if (message.id != null && response && message.memoryCapture?.completed !== false) {
-            rows.push({message,response,key:'turn:'+message.id,label:'Lượt '+number+' · Chưa được tóm tắt'});
+          const hasResponse = [message.content, message.originalRawContent, message.fullRawContent].some(value => typeof value === 'string' && value.trim());
+          if (message.id != null && hasResponse && message.memoryCapture?.completed !== false) {
+            rows.push({message,response:historyPreview(window.end),key:'turn:'+message.id,label:'Lượt '+number+' · Chưa được tóm tắt'});
           }
         }
       }

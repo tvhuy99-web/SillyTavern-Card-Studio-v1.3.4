@@ -8,7 +8,16 @@ export function summaryOutputTag(value) {
   return tag;
 }
 
-function targetTurns(history, firstTurn, characterName, extractStoryContent) {
+export function summaryOriginalContent(message) {
+  if (message.role === 'model') {
+    const original = [message.fullRawContent, message.originalRawContent, message.content]
+      .find(value => typeof value === 'string' && value.trim());
+    return original || '';
+  }
+  return message.content || message.originalRawContent || '';
+}
+
+function targetTurns(history, firstTurn, characterName, extractStoryContent, rawTarget) {
   const windows=memoryTurnWindows(history);
   if (!Number.isSafeInteger(firstTurn) || firstTurn<1 || !windows.length || windows.at(-1).end!==history.length-1) {
     throw Error('Dữ liệu đầu vào không có phạm vi lượt hoàn chỉnh.');
@@ -17,7 +26,7 @@ function targetTurns(history, firstTurn, characterName, extractStoryContent) {
     id:firstTurn+turnIndex,
     messages:history.slice(window.start,window.end+1).map(message=>({
       role:message.role, name:message.role==='user'?'User':message.role==='model'?characterName:'System',
-      content:extractStoryContent(message.content)
+      content:rawTarget ? summaryOriginalContent(message) : extractStoryContent(message.content)
     }))
   }));
 }
@@ -26,7 +35,7 @@ function targetTurns(history, firstTurn, characterName, extractStoryContent) {
 // story or summary text cannot be interpreted as additional placeholders.
 export function buildBatchSummaryPrompt(history, characterName, template, options, extractStoryContent) {
   const tag=summaryOutputTag(options.tag);
-  const targets=targetTurns(history,options.firstTurn,characterName,extractStoryContent);
+  const targets=targetTurns(history,options.firstTurn,characterName,extractStoryContent,options.rawTarget);
   const recent=JSON.stringify(options.recent || [],null,2);
   const transcript=JSON.stringify(targets,null,2);
   const custom=String(template||'').trim();

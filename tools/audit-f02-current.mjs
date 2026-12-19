@@ -56,14 +56,16 @@ expected.set('createMessageList', { ...previousList, line: 55,
 // contents. Only existing factory identities in these explicitly listed
 // modules can change; unrelated factories still use the original reference.
 const reviewedFeatureModules = [
-  // Chronological per-turn summary diagnostics, retry actions and full response for missing summaries.
-  ["src/diagnostics/ui/summary-log-panel.js", "b68bd7dd5e62d6516ce41c03834a7669ec36bcdb", ["createSummaryLogPanel"]],
+  // Chronological per-turn diagnostics, retry actions and normal prompt history preview.
+  ["src/diagnostics/ui/summary-log-panel.js", "8188a7d21257675359a093063bd5fb730a0bad04", ["createSummaryLogPanel"]],
   // Missing-summary toast wiring.
   ["src/features/chat/hooks/use-conversation.js", "dac3bfad062860a314921ed9c4330a7dc02d672c", ["createConversationHook"]],
   // Prompt HTML preservation and cached interactive splits.
   ["src/features/chat/regex-processing.js", "a5461580556747662fc2ef3b11a41b00c3b53afe", ["createRegexProcessing"]],
+  // Expose the current session history formatter for diagnostics.
+  ["src/features/chat/hooks/use-chat-session.js", "be1ee9cec6af55b482a1e9bfe0879835080d36c8", ["createChatSessionHook"]],
   // Manual retry busy state.
-  ["src/features/chat/ui/chat-session-screen.js", "ad518c3122fa188eaa7a49a38e764eb594a4ee7a", ["createChatSessionScreen"]],
+  ["src/features/chat/ui/chat-session-screen.js", "53a2d000724bbf7da722dcb199d14ee3b1392862", ["createChatSessionScreen"]],
   // History macro performance and lazy lookups.
   ["src/features/prompts/macro-processing.js", "c04c13666da1a1fd0f5c53afc462aa7a0ba8bf87", ["createMacroProcessing"]],
   // Chronologically mixed long-term memory in prompt diagnostics.

@@ -63,36 +63,12 @@ function selectMessageSourceContent(message, preferOriginalRaw = false) {
   return message.originalRawContent || '';
 }
 
-export async function buildHistoryContext({
-  historyMessages,
-  longTermSummaries,
-  summaryChunkSize,
-  turnHistoryKeep,
-  summaryRanges,
-  contextMode,
-  userName,
-  characterName,
-  userPersonaDescription,
-  card,
-  preset,
-  disableInteractiveMode,
-  expandMacros,
-  deps,
+// One formatter for regular prompt history and summary diagnostics. Full raw
+// responses are handled separately by selectLastTurnSource.
+export function buildHistoryMessageFormatter({
+  historyMessages, userName, characterName, userPersonaDescription, card, preset,
+  disableInteractiveMode, expandMacros, deps,
 }) {
-  const turnMode = summaryChunkSize === 0;
-  const turnMemory = Array.isArray(summaryRanges) || turnMode
-    ? partitionMemoryHistory({messages:historyMessages, longTermSummaries, summaryRanges}, {memory_mode:turnMode ? 'turn' : 'chunk', turn_history_keep:turnHistoryKeep})
-    : null;
-  const promptSummaries = turnMemory ? turnMemory.summaries : longTermSummaries;
-
-  const pageStartIndex = findCurrentPageStartIndex(
-    historyMessages,
-    longTermSummaries.length * summaryChunkSize,
-  );
-  const currentPageMessages = turnMode
-    ? turnMemory.recentMessages
-    : turnMemory ? turnMemory.messages : historyMessages.slice(pageStartIndex);
-
   const useOfficialPromptRegex = deps.getRegexEngineMode() === 'official-local' && !disableInteractiveMode;
   const regexMacros = {
     user: userName,
@@ -145,19 +121,58 @@ export async function buildHistoryContext({
     return processed;
   };
 
+  const formatStoryMessage = message => {
+    const source = selectMessageSourceContent(message, useOfficialPromptRegex || Boolean(disableInteractiveMode));
+    const regexProcessedContent = applyPromptRegex(message, source);
+    const storyContent = historyStory(message, regexProcessedContent);
+    const expandedContent = expandMacros(storyContent);
+    return expandedContent;
+  };
+  return { formatStoryMessage, applyPromptRegex };
+}
+
+export async function buildHistoryContext({
+  historyMessages,
+  longTermSummaries,
+  summaryChunkSize,
+  turnHistoryKeep,
+  summaryRanges,
+  contextMode,
+  userName,
+  characterName,
+  userPersonaDescription,
+  card,
+  preset,
+  disableInteractiveMode,
+  expandMacros,
+  deps,
+}) {
+  const turnMode = summaryChunkSize === 0;
+  const turnMemory = Array.isArray(summaryRanges) || turnMode
+    ? partitionMemoryHistory({messages:historyMessages, longTermSummaries, summaryRanges}, {memory_mode:turnMode ? 'turn' : 'chunk', turn_history_keep:turnHistoryKeep})
+    : null;
+  const promptSummaries = turnMemory ? turnMemory.summaries : longTermSummaries;
+
+  const pageStartIndex = findCurrentPageStartIndex(
+    historyMessages,
+    longTermSummaries.length * summaryChunkSize,
+  );
+  const currentPageMessages = turnMode
+    ? turnMemory.recentMessages
+    : turnMemory ? turnMemory.messages : historyMessages.slice(pageStartIndex);
+
+  const { formatStoryMessage, applyPromptRegex } = buildHistoryMessageFormatter({
+    historyMessages, userName, characterName, userPersonaDescription, card, preset,
+    disableInteractiveMode, expandMacros, deps,
+  });
+
   let sliceStart = nowMs();
   const formatHistoryMessages = async messages => {
     const lines = [];
     for (let messageIndex = 0; messageIndex < messages.length; messageIndex += 1) {
       const message = messages[messageIndex];
       if (contextMode === 'ai_only' && message.role !== 'model' && message.role !== 'system') continue;
-      const rawContent = selectMessageSourceContent(
-        message,
-        useOfficialPromptRegex || Boolean(disableInteractiveMode),
-      );
-      const regexProcessedContent = applyPromptRegex(message, rawContent);
-      const storyContent = historyStory(message, regexProcessedContent);
-      const expandedContent = expandMacros(storyContent);
+      const expandedContent = formatStoryMessage(message);
       if (expandedContent.trim()) {
         const name = message.role === 'user' ? userName : message.role === 'system' ? 'System' : characterName;
         lines.push(`${name}: ${expandedContent}`);
