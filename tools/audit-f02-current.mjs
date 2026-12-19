@@ -63,7 +63,7 @@ const reviewedFeatureModules = [
   // Prompt HTML preservation and cached interactive splits.
   ["src/features/chat/regex-processing.js", "a5461580556747662fc2ef3b11a41b00c3b53afe", ["createRegexProcessing"]],
   // Expose the current session history formatter for diagnostics.
-  ["src/features/chat/hooks/use-chat-session.js", "be1ee9cec6af55b482a1e9bfe0879835080d36c8", ["createChatSessionHook"]],
+  ["src/features/chat/hooks/use-chat-session.js", "be1ee9cec6af55b482a1e9bfe0879835080d36c8", ["createChatSessionHook","createStoryAdvance"]],
   // Manual retry busy state.
   ["src/features/chat/ui/chat-session-screen.js", "53a2d000724bbf7da722dcb199d14ee3b1392862", ["createChatSessionScreen"]],
   // History macro performance and lazy lookups.
