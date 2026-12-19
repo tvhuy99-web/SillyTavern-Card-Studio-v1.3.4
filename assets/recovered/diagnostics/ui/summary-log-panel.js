@@ -55,8 +55,9 @@ export function createSummaryLogPanel(getDependencies) {
           turnIndex=last-1;
         } else {
           const message = history[window.end];
-          if (message.id != null && (message.content?.trim() || message.originalRawContent?.trim()) && message.memoryCapture?.completed !== false) {
-            rows.push({message,key:'turn:'+message.id,label:'Lượt '+number+' · Chưa được tóm tắt'});
+          const response = [message.fullRawContent, message.originalRawContent, message.content].find(value => typeof value === 'string' && value.trim());
+          if (message.id != null && response && message.memoryCapture?.completed !== false) {
+            rows.push({message,response,key:'turn:'+message.id,label:'Lượt '+number+' · Chưa được tóm tắt'});
           }
         }
       }
@@ -90,7 +91,7 @@ export function createSummaryLogPanel(getDependencies) {
             children: [row.record ? (0, jsxRuntime.jsx)(CopyButton, {textToCopy:row.record.summary}) : null,
               (0, jsxRuntime.jsx)("p", {
                 className: "text-xs text-slate-300 whitespace-pre-wrap",
-                children: row.record ? row.record.summary : "Lượt này chưa có tóm tắt hợp lệ. Có thể tạo lại bằng lời nhắc tóm tắt theo gói."
+                children: row.record ? row.record.summary : row.response
               }),
               onRegenerate && (!row.record || row.record.kind!=='unknown') && (0, jsxRuntime.jsx)("button", {
                 onClick: () => retry(row),

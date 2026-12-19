@@ -56,8 +56,8 @@ expected.set('createMessageList', { ...previousList, line: 55,
 // contents. Only existing factory identities in these explicitly listed
 // modules can change; unrelated factories still use the original reference.
 const reviewedFeatureModules = [
-  // Chronological per-turn summary diagnostics, retry actions and missing-summary indicator.
-  ["src/diagnostics/ui/summary-log-panel.js", "ee631d14b299eae005b87894cb9c1ea83b317fdf", ["createSummaryLogPanel"]],
+  // Chronological per-turn summary diagnostics, retry actions and full response for missing summaries.
+  ["src/diagnostics/ui/summary-log-panel.js", "b68bd7dd5e62d6516ce41c03834a7669ec36bcdb", ["createSummaryLogPanel"]],
   // Missing-summary toast wiring.
   ["src/features/chat/hooks/use-conversation.js", "dac3bfad062860a314921ed9c4330a7dc02d672c", ["createConversationHook"]],
   // Prompt HTML preservation and cached interactive splits.
